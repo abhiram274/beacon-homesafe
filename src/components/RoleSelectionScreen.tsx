@@ -30,10 +30,10 @@ export const RoleSelectionScreen: React.FC<RoleSelectionScreenProps> = ({
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 py-12 sm:px-6">
         <div className="max-w-xl">
           <h1 className="font-display text-3xl font-bold tracking-tight text-[#0F172A]">
-            Choose your workspace
+            How are you using ShiftShield today?
           </h1>
           <p className="mt-2 text-base text-[#475569]">
-            You can switch roles anytime. All local records stay saved on this device inside IndexedDB.
+            Pick your role to get started. Everything works offline on your phone and you can switch roles anytime.
           </p>
         </div>
 
@@ -47,13 +47,13 @@ export const RoleSelectionScreen: React.FC<RoleSelectionScreenProps> = ({
               <HardHat className="h-5 w-5" aria-hidden="true" />
             </div>
             <h2 className="mt-5 font-display text-xl font-semibold text-[#0F172A]">
-              Outdoor worker
+              I&apos;m working outside
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-              Set up your shift, check clothing and shelter gaps, log short offline check-ins, view adapted safety steps, and control what is shared.
+              Check your winter gear in 60 seconds, get practical cold-safety steps, and send quick offline check-ins during your shift.
             </p>
             <div className="mt-auto pt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[#132B4C]">
-              Continue as worker
+              Start Worker Flow
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </div>
           </button>
@@ -67,20 +67,20 @@ export const RoleSelectionScreen: React.FC<RoleSelectionScreenProps> = ({
               <Users className="h-5 w-5" aria-hidden="true" />
             </div>
             <h2 className="mt-5 font-display text-xl font-semibold text-[#0F172A]">
-              Buddy or supervisor
+              I&apos;m a buddy or supervisor
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-              Review consented shift status, identify overdue check-ins, follow calm Stage 1–3 contact steps, and log follow-up actions taken.
+              See teammates who opted in to share their status, spot late check-ins, and follow calm steps to check on them.
             </p>
             <div className="mt-auto pt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[#132B4C]">
-              Continue as buddy
+              Open Buddy Dashboard
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </div>
           </button>
         </div>
 
         <p className="mt-8 text-xs text-[#475569]">
-          Seeded example workers and shifts are clearly labeled as sample data. No continuous GPS, camera, or microphone access is ever requested.
+          Sample workers and shifts are preloaded for easy testing. ShiftShield never tracks your GPS, camera, or microphone.
         </p>
       </main>
     </div>
