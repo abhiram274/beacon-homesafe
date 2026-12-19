@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "beacon-homesafe",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/agent.test.js tests/sync.test.js"
+    "test": "tsx --test tests/beacon.test.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

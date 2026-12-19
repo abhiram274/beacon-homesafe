@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: ShiftShield backend stack — API Gateway, Lambda, DynamoDB, and S3 playbooks bucket.
+Description: Beacon HomeSafe — Late-Night Winter Travel & Student Safety Timer (API Gateway, Lambda, DynamoDB).
 
 Globals:
   Function:
@@ -9,22 +9,18 @@ Globals:
     MemorySize: 256
     Environment:
       Variables:
-        WORKERS_TABLE: !Ref WorkersTable
-        SHIFTS_TABLE: !Ref ShiftsTable
-        CHECKINS_TABLE: !Ref CheckinsTable
-        FOLLOWUPS_TABLE: !Ref FollowupsTable
-        AUDIT_TABLE: !Ref AuditTable
-        PLAYBOOKS_BUCKET: !Ref PlaybooksBucket
+        BEACONS_TABLE: !Ref BeaconsTable
+        EVENTS_TABLE: !Ref BeaconEventsTable
         ALLOWED_ORIGIN: !Ref AllowedOrigin
 
 Parameters:
   AllowedOrigin:
     Type: String
     Default: '*'
-    Description: CORS origin for the hosted Amplify frontend URL.
+    Description: CORS origin for the hosted frontend URL.
 
 Resources:
-  ShiftShieldApi:
+  BeaconApi:
     Type: AWS::Serverless::Api
     Properties:
       StageName: prod
@@ -33,192 +29,89 @@ Resources:
         AllowHeaders: "'Content-Type,Idempotency-Key,Authorization'"
         AllowOrigin: !Sub "'${AllowedOrigin}'"
 
-  WorkersTable:
+  BeaconsTable:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
-        - AttributeName: workerId
+        - AttributeName: beaconId
           AttributeType: S
         - AttributeName: buddyId
           AttributeType: S
       KeySchema:
-        - AttributeName: workerId
+        - AttributeName: beaconId
           KeyType: HASH
       GlobalSecondaryIndexes:
-        - IndexName: BuddyWorkersIndex
+        - IndexName: BuddyBeaconsIndex
           KeySchema:
             - AttributeName: buddyId
               KeyType: HASH
           Projection:
             ProjectionType: ALL
 
-  ShiftsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: shiftId
-          AttributeType: S
-        - AttributeName: workerId
-          AttributeType: S
-      KeySchema:
-        - AttributeName: shiftId
-          KeyType: HASH
-      GlobalSecondaryIndexes:
-        - IndexName: WorkerShiftsIndex
-          KeySchema:
-            - AttributeName: workerId
-              KeyType: HASH
-          Projection:
-            ProjectionType: ALL
-
-  CheckinsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: checkinId
-          AttributeType: S
-        - AttributeName: shiftId
-          AttributeType: S
-      KeySchema:
-        - AttributeName: checkinId
-          KeyType: HASH
-      GlobalSecondaryIndexes:
-        - IndexName: ShiftCheckinsIndex
-          KeySchema:
-            - AttributeName: shiftId
-              KeyType: HASH
-          Projection:
-            ProjectionType: ALL
-
-  FollowupsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: followupId
-          AttributeType: S
-        - AttributeName: buddyId
-          AttributeType: S
-      KeySchema:
-        - AttributeName: followupId
-          KeyType: HASH
-      GlobalSecondaryIndexes:
-        - IndexName: BuddyFollowupsIndex
-          KeySchema:
-            - AttributeName: buddyId
-              KeyType: HASH
-          Projection:
-            ProjectionType: ALL
-
-  AuditTable:
+  BeaconEventsTable:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: eventId
           AttributeType: S
+        - AttributeName: beaconId
+          AttributeType: S
       KeySchema:
         - AttributeName: eventId
           KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: BeaconEventsIndex
+          KeySchema:
+            - AttributeName: beaconId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
 
-  PlaybooksBucket:
-    Type: AWS::S3::Bucket
-    Properties:
-      VersioningConfiguration:
-        Status: Enabled
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-
-  ShiftShieldFunction:
+  BeaconFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./src
       Handler: handler.handler
       Policies:
         - DynamoDBCrudPolicy:
-            TableName: !Ref WorkersTable
+            TableName: !Ref BeaconsTable
         - DynamoDBCrudPolicy:
-            TableName: !Ref ShiftsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref CheckinsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref FollowupsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref AuditTable
-        - S3ReadPolicy:
-            BucketName: !Ref PlaybooksBucket
+            TableName: !Ref BeaconEventsTable
       Events:
-        CreateWorker:
+        CreateBeacon:
           Type: Api
           Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /workers
+            RestApiId: !Ref BeaconApi
+            Path: /beacons
             Method: post
-        GetWorker:
+        GetBeacon:
           Type: Api
           Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /workers/{workerId}
+            RestApiId: !Ref BeaconApi
+            Path: /beacons/{beaconId}
             Method: get
-        CreateShift:
+        CheckinBeacon:
           Type: Api
           Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /shifts
+            RestApiId: !Ref BeaconApi
+            Path: /beacons/{beaconId}/checkin
             Method: post
-        GetShift:
+        BuddyBeacons:
           Type: Api
           Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /shifts/{shiftId}
+            RestApiId: !Ref BeaconApi
+            Path: /buddies/{buddyId}/beacons
             Method: get
-        RecordCheckin:
+        AcknowledgeBeacon:
           Type: Api
           Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /shifts/{shiftId}/checkins
+            RestApiId: !Ref BeaconApi
+            Path: /beacons/{beaconId}/acknowledge
             Method: post
-        AssessShift:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /shifts/{shiftId}/assess
-            Method: post
-        AdaptShift:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /shifts/{shiftId}/adapt
-            Method: post
-        BuddyDashboard:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /buddies/{buddyId}/dashboard
-            Method: get
-        AcknowledgeFollowup:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /followups/{followupId}/acknowledge
-            Method: post
-        GetPlaybooks:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ShiftShieldApi
-            Path: /playbooks
-            Method: get
 
 Outputs:
   ApiBaseUrl:
-    Description: Base URL to set as VITE_API_BASE_URL in AWS Amplify.
-    Value: !Sub 'https://${ShiftShieldApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
-  PlaybooksBucketName:
-    Description: S3 bucket name for uploading bundled playbooks.json.
-    Value: !Ref PlaybooksBucket
+    Description: Base URL to set as VITE_API_BASE_URL in the frontend.
+    Value: !Sub 'https://${BeaconApi}.execute-api.${AWS::Region}.amazonaws.com/prod'

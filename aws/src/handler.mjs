@@ -1,7 +1,7 @@
 /**
- * AWS Lambda REST handler for ShiftShield.
- * Deployable via AWS SAM (see aws/template.yaml).
- * Dependencies are declared in aws/src/package.json and agent modules are bundled in ./agent/.
+ * AWS Lambda REST handler for Beacon HomeSafe.
+ * Handles safe-return timers, idempotent check-ins (safe / extend / sos),
+ * and buddy live monitoring via DynamoDB.
  */
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
@@ -10,19 +10,10 @@ import {
   PutCommand,
   QueryCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import {
-  acknowledge_followup,
-  adapt_plan_from_checkin,
-  assess_shift_conditions,
-  detect_overdue_checkin,
-  record_worker_checkin,
-} from './agent/index.js';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-const s3 = new S3Client({});
-
 const env = process.env;
+
 const headers = {
   'Content-Type': 'application/json',
   'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
@@ -44,43 +35,19 @@ function getHeader(event, name) {
   return undefined;
 }
 
-class ValidationHttpError extends Error {
-  constructor(message, code = 'VALIDATION_ERROR') {
-    super(message);
-    this.statusCode = 400;
-    this.code = code;
-  }
-}
+const VALID_ACTIONS = new Set(['safe', 'extend', 'sos']);
 
-function runValidated(fn) {
-  try {
-    return fn();
-  } catch (err) {
-    throw new ValidationHttpError(err?.message || 'Invalid request payload.');
-  }
-}
-
-async function loadPlaybooksFromS3() {
-  const result = await s3.send(
-    new GetObjectCommand({ Bucket: env.PLAYBOOKS_BUCKET, Key: 'playbooks.json' })
-  );
-  const text = await result.Body.transformToString();
-  return JSON.parse(text);
-}
-
-async function writeAudit(action, entityId, details = {}) {
-  await ddb.send(
-    new PutCommand({
-      TableName: env.AUDIT_TABLE,
-      Item: {
-        eventId: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        action,
-        entityId,
-        details,
-        timestamp: new Date().toISOString(),
-      },
-    })
-  );
+async function recordEvent(beaconId, type, details = {}, idempotencyKey = '') {
+  const eventItem = {
+    eventId: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    beaconId,
+    type,
+    details,
+    idempotencyKey,
+    timestamp: new Date().toISOString(),
+  };
+  await ddb.send(new PutCommand({ TableName: env.EVENTS_TABLE, Item: eventItem }));
+  return eventItem;
 }
 
 export async function handler(event) {
@@ -94,285 +61,148 @@ export async function handler(event) {
       try {
         body = JSON.parse(event.body);
       } catch {
-        return respond(400, { error: 'Request body must be valid JSON.', code: 'INVALID_JSON' });
+        return respond(400, { error: 'Invalid JSON body.', code: 'INVALID_JSON' });
       }
     }
     const params = event.pathParameters || {};
 
-    if (method === 'POST' && resource === '/workers') {
-      if (!body.workerId || !body.displayName) {
-        return respond(400, { error: 'workerId and displayName are required.' });
-      }
-      await ddb.send(new PutCommand({ TableName: env.WORKERS_TABLE, Item: body }));
-      await writeAudit('worker_saved', body.workerId);
-      return respond(201, body);
-    }
-
-    if (method === 'GET' && resource === '/workers/{workerId}') {
-      const out = await ddb.send(
-        new GetCommand({ TableName: env.WORKERS_TABLE, Key: { workerId: params.workerId } })
-      );
-      if (!out.Item) return respond(404, { error: 'Worker not found.' });
-      return respond(200, out.Item);
-    }
-
-    if (method === 'POST' && resource === '/shifts') {
-      if (!body.shiftId || !body.workerId) {
-        return respond(400, { error: 'shiftId and workerId are required.' });
-      }
-      await ddb.send(new PutCommand({ TableName: env.SHIFTS_TABLE, Item: body }));
-      await writeAudit('shift_created', body.shiftId, { workerId: body.workerId });
-      return respond(201, body);
-    }
-
-    if (method === 'GET' && resource === '/shifts/{shiftId}') {
-      const out = await ddb.send(
-        new GetCommand({ TableName: env.SHIFTS_TABLE, Key: { shiftId: params.shiftId } })
-      );
-      if (!out.Item) return respond(404, { error: 'Shift not found.' });
-      return respond(200, out.Item);
-    }
-
-    if (method === 'POST' && resource === '/shifts/{shiftId}/assess') {
-      const assessment = runValidated(() => assess_shift_conditions(body));
-      return respond(200, assessment);
-    }
-
-    if (method === 'POST' && resource === '/shifts/{shiftId}/checkins') {
-      const shiftOut = await ddb.send(
-        new GetCommand({ TableName: env.SHIFTS_TABLE, Key: { shiftId: params.shiftId } })
-      );
-      if (!shiftOut.Item) return respond(404, { error: 'Shift not found.' });
-
-      const idempotencyKey = getHeader(event, 'Idempotency-Key') || body.idempotencyKey;
-      if (!idempotencyKey) {
-        return respond(400, { error: 'Idempotency-Key header is required.' });
-      }
-
-      // Deduplicate by idempotencyKey across existing check-ins for this shift
-      const existingCheckins = await ddb.send(
-        new QueryCommand({
-          TableName: env.CHECKINS_TABLE,
-          IndexName: 'ShiftCheckinsIndex',
-          KeyConditionExpression: 'shiftId = :s',
-          ExpressionAttributeValues: { ':s': params.shiftId },
-        })
-      );
-      const replayMatch = (existingCheckins.Items || []).find(
-        (item) => item.idempotencyKey === idempotencyKey
-      );
-      if (replayMatch) {
-        return respond(409, {
-          code: 'IDEMPOTENT_REPLAY',
-          idempotentDuplicate: true,
-          idempotencyKey,
+    if (method === 'POST' && resource === '/beacons') {
+      if (!body.beaconId || !body.travelerName || !body.buddyId || !body.dueAt) {
+        return respond(400, {
+          error: 'beaconId, travelerName, buddyId, and dueAt are required.',
         });
       }
-
-      const checkin = runValidated(() =>
-        record_worker_checkin({
-          ...body,
-          shiftId: params.shiftId,
-          idempotencyKey,
-          syncStatus: 'synced',
-          isOnline: true,
-        })
-      );
-
-      // Conditional put prevents overwriting an existing check-in with a different key
-      await ddb.send(
-        new PutCommand({
-          TableName: env.CHECKINS_TABLE,
-          Item: checkin,
-          ConditionExpression: 'attribute_not_exists(checkinId)',
-        })
-      );
-
-      const playbooks = await loadPlaybooksFromS3();
-      const updatedPlan = runValidated(() =>
-        adapt_plan_from_checkin({
-          currentPlan: shiftOut.Item.plan,
-          checkin,
-          playbooks,
-        })
-      );
-
-      await ddb.send(
-        new PutCommand({
-          TableName: env.SHIFTS_TABLE,
-          Item: {
-            ...shiftOut.Item,
-            checkInIntervalMin: updatedPlan.recommendedCheckInIntervalMin,
-            plan: updatedPlan,
-            syncStatus: 'synced',
-          },
-        })
-      );
-
-      await writeAudit('checkin_recorded', checkin.checkinId, { shiftId: params.shiftId });
-      return respond(201, { checkin, plan: updatedPlan });
-    }
-
-    if (method === 'POST' && resource === '/shifts/{shiftId}/adapt') {
-      const playbooks = await loadPlaybooksFromS3();
-      const updatedPlan = runValidated(() =>
-        adapt_plan_from_checkin({
-          currentPlan: body.currentPlan,
-          checkin: body.checkin,
-          playbooks,
-        })
-      );
-      return respond(200, updatedPlan);
-    }
-
-    if (method === 'GET' && resource === '/buddies/{buddyId}/dashboard') {
-      const workersQuery = await ddb.send(
-        new QueryCommand({
-          TableName: env.WORKERS_TABLE,
-          IndexName: 'BuddyWorkersIndex',
-          KeyConditionExpression: 'buddyId = :b',
-          ExpressionAttributeValues: { ':b': params.buddyId },
-        })
-      );
-      const consentedWorkers = (workersQuery.Items || []).filter(
-        (w) => w.consent?.shareShiftStatus === true
-      );
-      const workerById = new Map(consentedWorkers.map((w) => [w.workerId, w]));
-
-      const followupsOut = await ddb.send(
-        new QueryCommand({
-          TableName: env.FOLLOWUPS_TABLE,
-          IndexName: 'BuddyFollowupsIndex',
-          KeyConditionExpression: 'buddyId = :b',
-          ExpressionAttributeValues: { ':b': params.buddyId },
-        })
-      );
-
-      // Enforce consent on follow-ups: omit workers without shareShiftStatus or allowOverdueFollowup
-      const visibleFollowups = (followupsOut.Items || []).filter((f) => {
-        const w = workerById.get(f.workerId);
-        return Boolean(w && w.consent?.shareShiftStatus === true && w.consent?.allowOverdueFollowup !== false);
+      const item = {
+        ...body,
+        status: body.status || 'active',
+        updatedAt: new Date().toISOString(),
+      };
+      await ddb.send(new PutCommand({ TableName: env.BEACONS_TABLE, Item: item }));
+      await recordEvent(item.beaconId, 'started', {
+        tripType: item.tripType,
+        dueAt: item.dueAt,
       });
+      return respond(201, item);
+    }
 
-      const rows = [];
-      for (const worker of consentedWorkers) {
-        const allowOverdue = worker.consent?.allowOverdueFollowup !== false;
-        const shiftsOut = await ddb.send(
+    if (method === 'GET' && resource === '/beacons/{beaconId}') {
+      const out = await ddb.send(
+        new GetCommand({ TableName: env.BEACONS_TABLE, Key: { beaconId: params.beaconId } })
+      );
+      if (!out.Item) return respond(404, { error: 'Beacon not found.' });
+      const eventsOut = await ddb.send(
+        new QueryCommand({
+          TableName: env.EVENTS_TABLE,
+          IndexName: 'BeaconEventsIndex',
+          KeyConditionExpression: 'beaconId = :b',
+          ExpressionAttributeValues: { ':b': params.beaconId },
+        })
+      );
+      return respond(200, { beacon: out.Item, events: eventsOut.Items || [] });
+    }
+
+    if (method === 'POST' && resource === '/beacons/{beaconId}/checkin') {
+      const out = await ddb.send(
+        new GetCommand({ TableName: env.BEACONS_TABLE, Key: { beaconId: params.beaconId } })
+      );
+      if (!out.Item) return respond(404, { error: 'Beacon not found.' });
+
+      const action = body.action;
+      if (!VALID_ACTIONS.has(action)) {
+        return respond(400, { error: 'action must be safe, extend, or sos.' });
+      }
+
+      const idempotencyKey = getHeader(event, 'Idempotency-Key') || body.idempotencyKey || '';
+      if (idempotencyKey) {
+        const existingEvents = await ddb.send(
           new QueryCommand({
-            TableName: env.SHIFTS_TABLE,
-            IndexName: 'WorkerShiftsIndex',
-            KeyConditionExpression: 'workerId = :w',
-            ExpressionAttributeValues: { ':w': worker.workerId },
+            TableName: env.EVENTS_TABLE,
+            IndexName: 'BeaconEventsIndex',
+            KeyConditionExpression: 'beaconId = :b',
+            ExpressionAttributeValues: { ':b': params.beaconId },
           })
         );
-        const activeShift = (shiftsOut.Items || []).find((s) => s.status === 'active') || null;
-        let overdue = null;
-        let lastCheckin = null;
-
-        if (activeShift && allowOverdue) {
-          const chkOut = await ddb.send(
-            new QueryCommand({
-              TableName: env.CHECKINS_TABLE,
-              IndexName: 'ShiftCheckinsIndex',
-              KeyConditionExpression: 'shiftId = :s',
-              ExpressionAttributeValues: { ':s': activeShift.shiftId },
-            })
-          );
-          const list = (chkOut.Items || []).sort(
-            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-          lastCheckin = list[0] || null;
-          overdue = detect_overdue_checkin({ shift: activeShift, checkins: list });
+        const replay = (existingEvents.Items || []).find(
+          (e) => e.idempotencyKey && e.idempotencyKey === idempotencyKey
+        );
+        if (replay) {
+          return respond(409, {
+            code: 'IDEMPOTENT_REPLAY',
+            idempotentDuplicate: true,
+            idempotencyKey,
+          });
         }
-
-        // Enforce all 4 consent flags server-side
-        rows.push({
-          workerId: worker.workerId,
-          displayName: worker.displayName,
-          workCategory: worker.workCategory,
-          activeShift: activeShift
-            ? {
-                shiftId: activeShift.shiftId,
-                startTime: activeShift.startTime,
-                endTime: activeShift.endTime,
-                status: activeShift.status,
-              }
-            : null,
-          overdue: allowOverdue ? overdue : null,
-          lastCheckin: !allowOverdue
-            ? null
-            : lastCheckin && worker.consent?.shareCheckinDetails
-              ? {
-                  createdAt: lastCheckin.createdAt,
-                  clothingCondition: lastCheckin.clothingCondition,
-                  reviewStatus: lastCheckin.reviewStatus,
-                  note: worker.consent?.sharePersonalNotes ? lastCheckin.note : null,
-                }
-              : lastCheckin
-                ? { createdAt: lastCheckin.createdAt, detailsWithheldByConsent: true }
-                : null,
-        });
       }
 
-      return respond(200, { workers: rows, followups: visibleFollowups });
-    }
+      const nowIso = new Date().toISOString();
+      const updated = { ...out.Item, updatedAt: nowIso };
+      if (action === 'safe') {
+        updated.status = 'safe';
+        updated.completedAt = nowIso;
+      } else if (action === 'extend') {
+        const extraMin = Number(body.extraMinutes) || 10;
+        const baseMs = Math.max(Date.now(), new Date(updated.dueAt).getTime());
+        updated.dueAt = new Date(baseMs + extraMin * 60 * 1000).toISOString();
+        updated.status = 'active';
+      } else if (action === 'sos') {
+        updated.status = 'sos';
+        updated.sosNote = typeof body.note === 'string' ? body.note.slice(0, 240) : 'SOS triggered';
+      }
 
-    if (method === 'POST' && resource === '/followups/{followupId}/acknowledge') {
-      const idempotencyKey = getHeader(event, 'Idempotency-Key');
-      const out = await ddb.send(
-        new GetCommand({ TableName: env.FOLLOWUPS_TABLE, Key: { followupId: params.followupId } })
+      await ddb.send(new PutCommand({ TableName: env.BEACONS_TABLE, Item: updated }));
+      await recordEvent(
+        params.beaconId,
+        action,
+        { note: body.note || '', dueAt: updated.dueAt },
+        idempotencyKey
       );
-      if (!out.Item) return respond(404, { error: 'Follow-up not found.' });
-
-      if (idempotencyKey && out.Item.lastAckIdempotencyKey === idempotencyKey) {
-        return respond(409, {
-          code: 'IDEMPOTENT_REPLAY',
-          idempotentDuplicate: true,
-          idempotencyKey,
-        });
-      }
-
-      let updated;
-      try {
-        updated = acknowledge_followup({
-          followup: out.Item,
-          buddyName: body.buddyName,
-          actionTaken: body.actionTaken,
-          outcomeNote: body.outcomeNote,
-          acknowledgedAt: body.acknowledgedAt,
-          allowUpdate: body.allowUpdate === true,
-          isOnline: true,
-        });
-      } catch (err) {
-        const msg = err?.message || 'Invalid acknowledgement request.';
-        if (msg.toLowerCase().includes('already acknowledged')) {
-          return respond(409, { error: msg, code: 'ALREADY_ACKNOWLEDGED' });
-        }
-        return respond(400, { error: msg });
-      }
-
-      updated.syncStatus = 'synced';
-      if (idempotencyKey) {
-        updated.lastAckIdempotencyKey = idempotencyKey;
-      }
-      await ddb.send(new PutCommand({ TableName: env.FOLLOWUPS_TABLE, Item: updated }));
-      await writeAudit('followup_acknowledged', params.followupId, { actionTaken: body.actionTaken });
       return respond(200, updated);
     }
 
-    if (method === 'GET' && resource === '/playbooks') {
-      const playbooks = await loadPlaybooksFromS3();
-      return respond(200, { playbooks });
+    if (method === 'GET' && resource === '/buddies/{buddyId}/beacons') {
+      const q = await ddb.send(
+        new QueryCommand({
+          TableName: env.BEACONS_TABLE,
+          IndexName: 'BuddyBeaconsIndex',
+          KeyConditionExpression: 'buddyId = :b',
+          ExpressionAttributeValues: { ':b': params.buddyId },
+        })
+      );
+      const nowMs = Date.now();
+      const beacons = (q.Items || [])
+        .map((b) => {
+          const isOverdue = b.status === 'active' && new Date(b.dueAt).getTime() < nowMs;
+          return { ...b, isOverdue };
+        })
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+      return respond(200, { beacons });
+    }
+
+    if (method === 'POST' && resource === '/beacons/{beaconId}/acknowledge') {
+      const out = await ddb.send(
+        new GetCommand({ TableName: env.BEACONS_TABLE, Key: { beaconId: params.beaconId } })
+      );
+      if (!out.Item) return respond(404, { error: 'Beacon not found.' });
+      if (!body.buddyName || !body.actionTaken) {
+        return respond(400, { error: 'buddyName and actionTaken are required.' });
+      }
+      const updated = {
+        ...out.Item,
+        acknowledgedBy: body.buddyName,
+        acknowledgedAction: body.actionTaken,
+        acknowledgedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await ddb.send(new PutCommand({ TableName: env.BEACONS_TABLE, Item: updated }));
+      await recordEvent(params.beaconId, 'acknowledged', {
+        buddyName: body.buddyName,
+        actionTaken: body.actionTaken,
+      });
+      return respond(200, updated);
     }
 
     return respond(404, { error: 'Endpoint not found.' });
   } catch (err) {
-    if (err instanceof ValidationHttpError) {
-      return respond(400, { error: err.message, code: err.code });
-    }
-    if (err?.name === 'ConditionalCheckFailedException') {
-      return respond(409, { error: 'Conflict: record already exists with a different key.' });
-    }
     return respond(500, { error: err?.message || 'Unexpected server error.' });
   }
 }
