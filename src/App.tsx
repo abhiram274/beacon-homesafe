@@ -667,6 +667,36 @@ export default function App() {
             checkins={checkins}
             onToggleAction={handleToggleAction}
             onOpenCheckin={() => setScreen('checkin')}
+            onQuickCheckin={(preset) => {
+              if (preset === 'ok') {
+                void handleSubmitCheckin({
+                  feeling: 'comfortable',
+                  clothingCondition: 'dry',
+                  shelterAvailable: 'yes',
+                  missingResources: [],
+                  symptoms: [],
+                  note: 'Quick check-in: warm and dry.',
+                });
+              } else if (preset === 'wet') {
+                void handleSubmitCheckin({
+                  feeling: 'chilly',
+                  clothingCondition: 'wet',
+                  shelterAvailable: 'temporary',
+                  missingResources: ['dry_spare_layers'],
+                  symptoms: [],
+                  note: 'Quick check-in: outer clothes got wet.',
+                });
+              } else {
+                void handleSubmitCheckin({
+                  feeling: 'very_cold',
+                  clothingCondition: 'damp',
+                  shelterAvailable: 'no',
+                  missingResources: ['warm_shelter'],
+                  symptoms: ['numbness'],
+                  note: 'Quick check-in: feeling numb and very cold.',
+                });
+              }
+            }}
             onFinishShift={handleFinishShift}
             onStartNewShift={() => setScreen(activeWorker ? 'shift_setup' : 'worker_onboarding')}
           />

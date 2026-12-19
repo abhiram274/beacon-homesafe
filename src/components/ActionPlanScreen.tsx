@@ -8,6 +8,7 @@ interface ActionPlanScreenProps {
   checkins: CheckinRecord[];
   onToggleAction: (actionId: string) => void;
   onOpenCheckin: () => void;
+  onQuickCheckin?: (preset: 'ok' | 'wet' | 'cold_numb') => void;
   onFinishShift: () => void;
   onStartNewShift: () => void;
 }
@@ -17,6 +18,7 @@ export const ActionPlanScreen: React.FC<ActionPlanScreenProps> = ({
   checkins,
   onToggleAction,
   onOpenCheckin,
+  onQuickCheckin,
   onFinishShift,
   onStartNewShift,
 }) => {
@@ -93,6 +95,45 @@ export const ActionPlanScreen: React.FC<ActionPlanScreenProps> = ({
           )}
         </div>
       </div>
+
+      {/* 1-Tap Quick Check-In Strip */}
+      {shift.status === 'active' && onQuickCheckin && (
+        <section className="rounded-xl border border-[#D8DFE8] bg-white p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-base font-semibold text-[#0F172A]">
+                1-Tap Quick Check-In (Works Offline)
+              </h2>
+              <p className="text-xs text-[#475569]">
+                Tap how you feel right now — your safety plan updates instantly and syncs to AWS when online.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onQuickCheckin('ok')}
+                className="rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 min-h-[40px]"
+              >
+                I&apos;m Warm &amp; Dry
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuickCheckin('wet')}
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 min-h-[40px]"
+              >
+                Clothes Got Wet
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuickCheckin('cold_numb')}
+                className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-900 hover:bg-red-100 min-h-[40px]"
+              >
+                Very Cold / Numb
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Symptom caution / urgent medical directive (never a diagnosis) */}
       {banner && (
