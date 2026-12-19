@@ -43,7 +43,7 @@ function formatCountdown(totalSeconds: number): string {
 
 export default function App() {
   const [tab, setTab] = useState<'traveler' | 'buddy'>('traveler');
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(false);
   const [browserOnline, setBrowserOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -239,31 +239,52 @@ export default function App() {
   const remainingSec = activeBeacon ? computeRemainingSeconds(activeBeacon, nowMs) : 0;
   const overdue = activeBeacon ? isBeaconOverdue(activeBeacon, nowMs) : false;
 
-  // Midnight Indigo + Warm Amber theme (Light & Dark)
-  const bgPage = darkMode ? 'bg-[#090D16] text-slate-100' : 'bg-[#F4F7FB] text-slate-900';
+  // Glacier + White Frosted Glassmorphism Theme (Light & Deep Glacier Dark)
+  const bgPage = darkMode
+    ? 'bg-gradient-to-br from-[#061320] via-[#0B2239] to-[#081A2B] text-sky-50'
+    : 'bg-gradient-to-br from-[#E6F4FE] via-[#F6FBFF] to-[#D8EEFC] text-slate-900';
+
   const headerBg = darkMode
-    ? 'border-slate-800 bg-[#0F172A]/95'
-    : 'border-slate-200 bg-white/95';
-  const cardCls = darkMode
-    ? 'rounded-2xl border-2 border-slate-800 bg-[#0F172A] shadow-sm'
-    : 'rounded-2xl border-2 border-slate-200 bg-white shadow-sm';
+    ? 'border-b border-cyan-300/20 bg-slate-900/55 backdrop-blur-xl'
+    : 'border-b border-white/80 bg-white/65 backdrop-blur-xl shadow-sm';
+
+  const glassCard = darkMode
+    ? 'rounded-2xl border border-cyan-300/20 bg-slate-900/50 backdrop-blur-xl shadow-[0_8px_32px_rgba(8,145,178,0.14)]'
+    : 'rounded-2xl border border-white/90 bg-white/70 backdrop-blur-xl shadow-[0_8px_32px_rgba(14,116,144,0.08)]';
+
   const inputCls = darkMode
-    ? 'mt-1.5 w-full rounded-xl border-2 border-slate-700 bg-[#090D16] px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none'
-    : 'mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-none';
-  const mutedText = darkMode ? 'text-slate-400' : 'text-slate-600';
+    ? 'mt-1.5 w-full rounded-xl border border-cyan-300/25 bg-slate-950/60 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 backdrop-blur focus:border-cyan-400 focus:outline-none'
+    : 'mt-1.5 w-full rounded-xl border border-sky-200/90 bg-white/80 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 backdrop-blur focus:border-sky-500 focus:outline-none';
+
+  const mutedText = darkMode ? 'text-sky-200/75' : 'text-slate-600';
 
   return (
-    <div className={`min-h-screen w-full transition-colors ${bgPage}`}>
-      {/* Full-width Header */}
-      <header className={`sticky top-0 z-30 w-full border-b-2 backdrop-blur ${headerBg}`}>
+    <div className={`relative min-h-screen w-full overflow-x-hidden transition-colors ${bgPage}`}>
+      {/* Soft Glacier Ambient Glow Orbs */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+        <div
+          className={`absolute -top-24 -left-24 h-96 w-96 rounded-full blur-3xl ${
+            darkMode ? 'bg-cyan-500/15' : 'bg-sky-300/35'
+          }`}
+        />
+        <div
+          className={`absolute top-1/3 -right-24 h-96 w-96 rounded-full blur-3xl ${
+            darkMode ? 'bg-sky-400/10' : 'bg-cyan-200/45'
+          }`}
+        />
+      </div>
+
+      {/* Full-width Frosted Glass Header */}
+      <header className={`sticky top-0 z-30 w-full ${headerBg}`}>
         <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-amber-400/40 bg-indigo-600 text-amber-300">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/60 bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-sm">
               <Compass className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h1 className="font-display text-lg font-bold tracking-tight">
-                Beacon <span className={darkMode ? 'text-amber-400' : 'text-indigo-600'}>HomeSafe</span>
+                Beacon{' '}
+                <span className={darkMode ? 'text-cyan-300' : 'text-sky-700'}>HomeSafe</span>
               </h1>
               <p className={`text-xs ${mutedText}`}>
                 Late-Night Winter Travel &amp; Student Safety Timer
@@ -273,8 +294,10 @@ export default function App() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div
-              className={`flex rounded-xl border-2 p-1 ${
-                darkMode ? 'border-slate-700 bg-[#090D16]' : 'border-slate-200 bg-slate-100'
+              className={`flex rounded-xl border p-1 backdrop-blur ${
+                darkMode
+                  ? 'border-cyan-300/20 bg-slate-950/50'
+                  : 'border-sky-200/80 bg-white/60'
               }`}
             >
               <button
@@ -282,10 +305,10 @@ export default function App() {
                 onClick={() => setTab('traveler')}
                 className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
                   tab === 'traveler'
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-sky-600 text-white shadow-sm'
                     : darkMode
-                      ? 'text-slate-300 hover:bg-slate-800'
-                      : 'text-slate-700 hover:bg-white'
+                      ? 'text-sky-100 hover:bg-white/10'
+                      : 'text-slate-700 hover:bg-white/80'
                 }`}
               >
                 <Clock className="h-4 w-4" aria-hidden="true" />
@@ -296,10 +319,10 @@ export default function App() {
                 onClick={() => setTab('buddy')}
                 className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
                   tab === 'buddy'
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-sky-600 text-white shadow-sm'
                     : darkMode
-                      ? 'text-slate-300 hover:bg-slate-800'
-                      : 'text-slate-700 hover:bg-white'
+                      ? 'text-sky-100 hover:bg-white/10'
+                      : 'text-slate-700 hover:bg-white/80'
                 }`}
               >
                 <Users className="h-4 w-4" aria-hidden="true" />
@@ -310,14 +333,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSimulatedOffline((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold backdrop-blur transition-colors ${
                 isOnline
                   ? darkMode
-                    ? 'border-emerald-700 bg-emerald-950/50 text-emerald-300'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+                    : 'border-emerald-300 bg-emerald-50/85 text-emerald-800'
                   : darkMode
-                    ? 'border-amber-600 bg-amber-950/50 text-amber-300'
-                    : 'border-amber-300 bg-amber-50 text-amber-900'
+                    ? 'border-amber-400/40 bg-amber-500/20 text-amber-200'
+                    : 'border-amber-300 bg-amber-50/90 text-amber-900'
               }`}
             >
               {isOnline ? (
@@ -336,20 +359,20 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold backdrop-blur transition-colors ${
                 darkMode
-                  ? 'border-slate-700 bg-[#090D16] text-slate-200 hover:border-indigo-400'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-500'
+                  ? 'border-cyan-300/25 bg-slate-900/60 text-cyan-200 hover:border-cyan-300/50'
+                  : 'border-white/90 bg-white/75 text-sky-800 hover:bg-white'
               }`}
-              title="Toggle Light / Dark theme"
+              title="Toggle Glacier Light / Night Glass"
             >
-              {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-600" />}
-              <span>{darkMode ? 'Light' : 'Dark'}</span>
+              {darkMode ? <Sun className="h-4 w-4 text-cyan-300" /> : <Moon className="h-4 w-4 text-sky-700" />}
+              <span>{darkMode ? 'Glacier Light' : 'Night Glass'}</span>
             </button>
 
             <a
               href="tel:112"
-              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-red-500 bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-500"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-600/90 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-500"
             >
               <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
               112
@@ -359,12 +382,12 @@ export default function App() {
       </header>
 
       {toast && (
-        <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-8">
+        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-4 sm:px-8">
           <div
-            className={`rounded-xl border-2 px-4 py-2.5 text-xs font-semibold ${
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold backdrop-blur-xl ${
               darkMode
-                ? 'border-indigo-500/60 bg-indigo-950/60 text-indigo-200'
-                : 'border-indigo-200 bg-indigo-50 text-indigo-900'
+                ? 'border-cyan-400/30 bg-cyan-950/60 text-cyan-100'
+                : 'border-white bg-white/80 text-sky-900 shadow-sm'
             }`}
           >
             {toast}
@@ -372,22 +395,22 @@ export default function App() {
         </div>
       )}
 
-      {/* Full-width 12-column responsive grid */}
-      <main className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-8 lg:grid-cols-12">
+      {/* Full-width 12-column Glass Grid */}
+      <main className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-8 lg:grid-cols-12">
         {/* Left Primary Column (8 cols) */}
         <div className="space-y-6 lg:col-span-8">
           {tab === 'traveler' ? (
             <>
               {!activeBeacon ? (
-                <section className={`${cardCls} p-6 sm:p-8`}>
+                <section className={`${glassCard} p-6 sm:p-8`}>
                   <span
                     className={`inline-block rounded-full border px-3 py-1 text-xs font-bold ${
                       darkMode
-                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                        : 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                        ? 'border-cyan-400/30 bg-cyan-500/15 text-cyan-200'
+                        : 'border-sky-200 bg-sky-50/90 text-sky-800'
                     }`}
                   >
-                    Winter Hacks · Safe-Return Timer
+                    Winter Hacks · Glacier Safe-Return Timer
                   </span>
                   <h2 className="mt-3 font-display text-2xl font-bold sm:text-3xl">
                     Heading out on a foggy winter night? Start a HomeSafe Beacon.
@@ -439,12 +462,12 @@ export default function App() {
                             setTripType(key);
                             setDurationMinutes(TRIP_TYPE_META[key].defaultMinutes);
                           }}
-                          className={`rounded-xl border-2 p-3 text-left text-xs font-semibold transition-colors ${
+                          className={`rounded-xl border p-3 text-left text-xs font-semibold backdrop-blur transition-all ${
                             tripType === key
-                              ? 'border-indigo-500 bg-indigo-600 text-white'
+                              ? 'border-sky-500 bg-sky-600 text-white shadow-sm'
                               : darkMode
-                                ? 'border-slate-700 bg-[#090D16] text-slate-200 hover:border-indigo-400'
-                                : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-indigo-400'
+                                ? 'border-cyan-300/20 bg-slate-950/40 text-sky-100 hover:border-cyan-400/50'
+                                : 'border-sky-200/80 bg-white/75 text-slate-800 hover:border-sky-400'
                           }`}
                         >
                           {TRIP_TYPE_META[key].label}
@@ -461,12 +484,12 @@ export default function App() {
                           key={m}
                           type="button"
                           onClick={() => setDurationMinutes(m)}
-                          className={`rounded-xl border-2 px-4 py-2 text-xs font-bold transition-colors ${
+                          className={`rounded-xl border px-4 py-2 text-xs font-bold backdrop-blur transition-all ${
                             durationMinutes === m
-                              ? 'border-amber-400 bg-amber-400 text-slate-950'
+                              ? 'border-sky-500 bg-sky-600 text-white shadow-sm'
                               : darkMode
-                                ? 'border-slate-700 bg-[#090D16] text-slate-200 hover:border-indigo-400'
-                                : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-400'
+                                ? 'border-cyan-300/20 bg-slate-950/40 text-sky-100 hover:border-cyan-400/50'
+                                : 'border-sky-200/80 bg-white/75 text-slate-800 hover:border-sky-400'
                           }`}
                         >
                           {m === 1 ? '1 min (Demo)' : `${m} min`}
@@ -489,25 +512,25 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => void handleStartBeacon()}
-                    className="mt-6 w-full rounded-xl border-2 border-indigo-500 bg-indigo-600 px-6 py-4 text-sm font-bold text-white hover:bg-indigo-500 transition-colors"
+                    className="mt-6 w-full rounded-xl border border-sky-400/40 bg-gradient-to-r from-sky-600 to-cyan-600 px-6 py-4 text-sm font-bold text-white shadow-md hover:from-sky-500 hover:to-cyan-500 transition-all"
                   >
                     Start HomeSafe Beacon ({durationMinutes} min)
                   </button>
                 </section>
               ) : (
                 <section
-                  className={`rounded-2xl border-2 p-6 sm:p-8 ${
+                  className={`rounded-2xl border p-6 sm:p-8 backdrop-blur-xl shadow-lg ${
                     activeBeacon.status === 'sos'
                       ? darkMode
-                        ? 'border-red-500 bg-red-950/40'
-                        : 'border-red-400 bg-red-50'
+                        ? 'border-red-400/50 bg-red-950/45'
+                        : 'border-red-300 bg-red-50/85'
                       : overdue
                         ? darkMode
-                          ? 'border-amber-500 bg-amber-950/30'
-                          : 'border-amber-400 bg-amber-50'
+                          ? 'border-amber-400/50 bg-amber-950/35'
+                          : 'border-amber-300 bg-amber-50/85'
                         : darkMode
-                          ? 'border-indigo-500 bg-[#0F172A]'
-                          : 'border-indigo-300 bg-white'
+                          ? 'border-cyan-300/30 bg-slate-900/55'
+                          : 'border-white/90 bg-white/75'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -520,7 +543,7 @@ export default function App() {
                           ? 'bg-red-600 text-white'
                           : overdue
                             ? 'bg-amber-400 text-slate-950'
-                            : 'bg-indigo-600 text-white'
+                            : 'bg-sky-600 text-white'
                       }`}
                     >
                       {activeBeacon.status === 'sos'
@@ -540,10 +563,10 @@ export default function App() {
                         activeBeacon.status === 'sos'
                           ? 'text-red-500'
                           : overdue
-                            ? 'text-amber-400'
+                            ? 'text-amber-500'
                             : darkMode
-                              ? 'text-amber-300'
-                              : 'text-indigo-600'
+                              ? 'text-cyan-300'
+                              : 'text-sky-700'
                       }`}
                     >
                       {formatCountdown(remainingSec)}
@@ -562,7 +585,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void handleCheckin('safe')}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-emerald-600 bg-emerald-500 px-4 py-3.5 text-sm font-bold text-white hover:bg-emerald-600"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500 px-4 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-600"
                     >
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       I&apos;m Home Safe
@@ -570,10 +593,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void handleCheckin('extend')}
-                      className={`inline-flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-3.5 text-sm font-bold ${
+                      className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3.5 text-sm font-bold backdrop-blur ${
                         darkMode
-                          ? 'border-amber-500/60 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                          : 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                          ? 'border-cyan-300/30 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                          : 'border-sky-300 bg-white/85 text-sky-800 hover:bg-white'
                       }`}
                     >
                       <Plus className="h-4 w-4" aria-hidden="true" />
@@ -582,7 +605,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void handleCheckin('sos')}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-red-700 bg-red-600 px-4 py-3.5 text-sm font-bold text-white hover:bg-red-500"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-400/50 bg-red-600 px-4 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-red-500"
                     >
                       <AlertTriangle className="h-4 w-4" aria-hidden="true" />
                       Need Help (SOS)
@@ -594,7 +617,7 @@ export default function App() {
           ) : (
             /* Buddy Live View */
             <section className="space-y-4">
-              <div className={`${cardCls} flex flex-wrap items-end justify-between gap-4 p-5`}>
+              <div className={`${glassCard} flex flex-wrap items-end justify-between gap-4 p-5`}>
                 <div className="flex-1 min-w-[220px]">
                   <label className="block text-xs font-semibold">
                     Buddy Code (matches Traveler&apos;s Buddy Code)
@@ -610,7 +633,7 @@ export default function App() {
                   type="button"
                   onClick={() => void refreshBuddyFromAws()}
                   disabled={!isOnline || !awsReady || syncing}
-                  className="inline-flex items-center gap-2 rounded-xl border-2 border-indigo-500 bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-xl border border-sky-400/40 bg-sky-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-sky-500 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
                   Refresh from AWS
@@ -618,9 +641,9 @@ export default function App() {
               </div>
 
               {buddyList.length === 0 ? (
-                <div className={`${cardCls} p-10 text-center`}>
+                <div className={`${glassCard} p-10 text-center`}>
                   <p className="text-sm font-semibold">
-                    No beacons found for <span className="font-mono text-amber-400">{watchBuddyId}</span> yet.
+                    No beacons found for <span className="font-mono text-sky-600 dark:text-cyan-300">{watchBuddyId}</span> yet.
                   </p>
                   <p className={`mt-1 text-xs ${mutedText}`}>
                     Start a beacon in the <strong>My Beacon</strong> tab to see it appear live here.
@@ -632,7 +655,7 @@ export default function App() {
                     const bOverdue = isBeaconOverdue(b, nowMs) || Boolean(b.isOverdue);
                     const bRem = computeRemainingSeconds(b, nowMs);
                     return (
-                      <div key={b.beaconId} className={`${cardCls} p-5`}>
+                      <div key={b.beaconId} className={`${glassCard} p-5`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <h3 className="font-display text-base font-bold">
@@ -646,12 +669,12 @@ export default function App() {
                           <span
                             className={`rounded-full px-3 py-1 text-xs font-bold uppercase ${
                               b.status === 'safe'
-                                ? 'bg-emerald-500/20 text-emerald-400'
+                                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                                 : b.status === 'sos'
                                   ? 'bg-red-600 text-white'
                                   : bOverdue
                                     ? 'bg-amber-400 text-slate-950'
-                                    : 'bg-indigo-600 text-white'
+                                    : 'bg-sky-600 text-white'
                             }`}
                           >
                             {b.status === 'safe'
@@ -665,14 +688,14 @@ export default function App() {
                         </div>
 
                         {(b.status === 'sos' || bOverdue) && !b.acknowledgedAction && (
-                          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-700/40 pt-3">
+                          <div className="mt-4 flex flex-wrap gap-2 border-t border-sky-200/40 pt-3">
                             {['Called Traveler', 'Sent Message', 'Contacted Hostel', 'Called 112'].map(
                               (act) => (
                                 <button
                                   key={act}
                                   type="button"
                                   onClick={() => void handleAcknowledge(b, act)}
-                                  className="rounded-lg border-2 border-amber-400 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400 hover:text-slate-950"
+                                  className="rounded-lg border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-cyan-200 hover:bg-sky-600 hover:text-white"
                                 >
                                   {act}
                                 </button>
@@ -682,7 +705,7 @@ export default function App() {
                         )}
 
                         {b.acknowledgedAction && (
-                          <p className="mt-3 text-xs font-semibold text-emerald-400">
+                          <p className="mt-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                             ✓ Acknowledged by {b.acknowledgedBy}: {b.acknowledgedAction}
                           </p>
                         )}
@@ -697,10 +720,10 @@ export default function App() {
 
         {/* Right Sidebar Column (4 cols) */}
         <aside className="space-y-6 lg:col-span-4">
-          <div className={`${cardCls} p-5`}>
+          <div className={`${glassCard} p-5`}>
             <h3
               className={`font-display text-sm font-bold uppercase tracking-wider ${
-                darkMode ? 'text-amber-400' : 'text-indigo-600'
+                darkMode ? 'text-cyan-300' : 'text-sky-700'
               }`}
             >
               How It Works (3 Steps)
@@ -718,10 +741,10 @@ export default function App() {
             </ol>
           </div>
 
-          <div className={`${cardCls} p-5`}>
+          <div className={`${glassCard} p-5`}>
             <h3
               className={`font-display text-sm font-bold uppercase tracking-wider ${
-                darkMode ? 'text-amber-400' : 'text-indigo-600'
+                darkMode ? 'text-cyan-300' : 'text-sky-700'
               }`}
             >
               Winter Tip
@@ -731,10 +754,10 @@ export default function App() {
             </p>
           </div>
 
-          <div className={`${cardCls} p-5`}>
+          <div className={`${glassCard} p-5`}>
             <h3
               className={`font-display text-sm font-bold uppercase tracking-wider ${
-                darkMode ? 'text-amber-400' : 'text-indigo-600'
+                darkMode ? 'text-cyan-300' : 'text-sky-700'
               }`}
             >
               Recent Beacons ({beacons.length})
@@ -742,7 +765,7 @@ export default function App() {
             {beacons.length === 0 ? (
               <p className={`mt-2 text-xs ${mutedText}`}>No trips recorded yet.</p>
             ) : (
-              <div className="mt-3 divide-y divide-slate-700/30">
+              <div className="mt-3 divide-y divide-sky-200/40">
                 {beacons.slice(0, 6).map((b) => (
                   <div key={b.beaconId} className="flex items-center justify-between gap-2 py-2.5 text-xs">
                     <div>
@@ -752,10 +775,10 @@ export default function App() {
                     <span
                       className={`rounded-lg px-2 py-0.5 text-[11px] font-bold uppercase ${
                         b.status === 'safe'
-                          ? 'bg-emerald-500/20 text-emerald-400'
+                          ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                           : b.status === 'sos'
-                            ? 'bg-red-500/20 text-red-400'
-                            : 'bg-indigo-500/20 text-indigo-400'
+                            ? 'bg-red-500/20 text-red-600 dark:text-red-300'
+                            : 'bg-sky-500/20 text-sky-700 dark:text-cyan-300'
                       }`}
                     >
                       {b.status}
@@ -768,10 +791,10 @@ export default function App() {
         </aside>
       </main>
 
-      <footer className={`mx-auto w-full max-w-7xl px-4 py-6 text-center text-xs sm:px-8 ${mutedText}`}>
+      <footer className={`relative z-10 mx-auto w-full max-w-7xl px-4 py-6 text-center text-xs sm:px-8 ${mutedText}`}>
         <div className="inline-flex items-center gap-1.5">
           <ShieldCheck
-            className={`h-4 w-4 ${darkMode ? 'text-amber-400' : 'text-indigo-600'}`}
+            className={`h-4 w-4 ${darkMode ? 'text-cyan-300' : 'text-sky-700'}`}
             aria-hidden="true"
           />
           <span>Beacon HomeSafe · Winter Hacks (WeMakeDevs × AWS) · Privacy-first, zero GPS tracking</span>
