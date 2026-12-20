@@ -12,6 +12,8 @@ export interface BeaconTrip {
   buddyId: string;
   buddyName: string;
   buddyPhone?: string;
+  destination?: string;
+  location?: { lat: number; lng: number; capturedAt: string };
   tripType: TripType;
   durationMinutes: number;
   note: string;
@@ -136,6 +138,8 @@ export function createBeaconTrip(params: {
   buddyName: string;
   buddyId: string;
   buddyPhone?: string;
+  destination?: string;
+  location?: { lat: number; lng: number; capturedAt: string };
   tripType: TripType;
   durationMinutes: number;
   note?: string;
@@ -151,6 +155,8 @@ export function createBeaconTrip(params: {
     buddyName: params.buddyName.trim() || 'Kavita',
     buddyId: (params.buddyId.trim() || 'buddy_kavita').toLowerCase(),
     buddyPhone: (params.buddyPhone || '').trim(),
+    destination: (params.destination || '').trim().slice(0, 120),
+    location: params.location,
     tripType: params.tripType,
     durationMinutes: mins,
     note: (params.note || '').trim().slice(0, 240),

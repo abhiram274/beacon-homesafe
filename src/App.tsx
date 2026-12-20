@@ -6,10 +6,13 @@ import {
   Cloud,
   CloudOff,
   Compass,
+  Copy,
+  MapPin,
   Moon,
   PhoneCall,
   Plus,
   RefreshCw,
+  Share2,
   ShieldCheck,
   Sun,
   Users,
@@ -41,8 +44,15 @@ function formatCountdown(totalSeconds: number): string {
   return hrs > 0 ? `${prefix}${hrs}:${pad(mins)}:${pad(secs)}` : `${prefix}${pad(mins)}:${pad(secs)}`;
 }
 
+function getInitialBuddyFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const param = new URLSearchParams(window.location.search).get('buddy');
+  return param ? param.trim().toLowerCase() : null;
+}
+
 export default function App() {
-  const [tab, setTab] = useState<'traveler' | 'buddy'>('traveler');
+  const urlBuddy = getInitialBuddyFromUrl();
+  const [tab, setTab] = useState<'traveler' | 'buddy'>(urlBuddy ? 'buddy' : 'traveler');
   const [darkMode, setDarkMode] = useState(false);
   const [browserOnline, setBrowserOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -59,13 +69,16 @@ export default function App() {
   const [travelerName, setTravelerName] = useState('Aarav');
   const [tripType, setTripType] = useState<TripType>('hostel_walk');
   const [durationMinutes, setDurationMinutes] = useState<number>(20);
+  const [destination, setDestination] = useState('');
+  const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number; capturedAt: string } | undefined>(undefined);
+  const [locating, setLocating] = useState(false);
   const [buddyName, setBuddyName] = useState('Kavita');
   const [buddyId, setBuddyId] = useState('buddy_kavita');
   const [buddyPhone, setBuddyPhone] = useState('');
   const [note, setNote] = useState('');
 
   // Buddy view state
-  const [watchBuddyId, setWatchBuddyId] = useState('buddy_kavita');
+  const [watchBuddyId, setWatchBuddyId] = useState(urlBuddy || 'buddy_kavita');
   const [awsBuddyBeacons, setAwsBuddyBeacons] = useState<BeaconTrip[] | null>(null);
   const [syncing, setSyncing] = useState(false);
 
@@ -133,12 +146,43 @@ export default function App() {
     [beacons]
   );
 
+  const captureOneTimeLocation = useCallback(
+    (onCaptured?: (loc: { lat: number; lng: number; capturedAt: string }) => void) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        notify('Location is not supported by this browser.');
+        return;
+      }
+      setLocating(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const loc = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            capturedAt: new Date().toISOString(),
+          };
+          setGpsLocation(loc);
+          setLocating(false);
+          notify('GPS pin attached (one-time snapshot, no background tracking).');
+          onCaptured?.(loc);
+        },
+        () => {
+          setLocating(false);
+          notify('Location permission denied or unavailable.');
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    },
+    [notify]
+  );
+
   const handleStartBeacon = async () => {
     const trip = createBeaconTrip({
       travelerName,
       buddyName,
       buddyId,
       buddyPhone,
+      destination,
+      location: gpsLocation,
       tripType,
       durationMinutes,
       note,
@@ -434,7 +478,17 @@ export default function App() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold">Buddy Name</label>
+                      <label className="block text-xs font-semibold">Going To (Place / Destination)</label>
+                      <input
+                        type="text"
+                        value={destination}
+                        onChange={(e) => setDestination(e.target.value)}
+                        placeholder="e.g. Hostel Block B / Metro Gate"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold">Buddy&apos;s Name</label>
                       <input
                         type="text"
                         value={buddyName}
@@ -443,16 +497,7 @@ export default function App() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold">Buddy Code</label>
-                      <input
-                        type="text"
-                        value={buddyId}
-                        onChange={(e) => setBuddyId(e.target.value)}
-                        className={`${inputCls} font-mono`}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold">Buddy Phone (Optional)</label>
+                      <label className="block text-xs font-semibold">Buddy&apos;s Phone (for SOS Call/WhatsApp)</label>
                       <input
                         type="tel"
                         value={buddyPhone}
@@ -460,6 +505,41 @@ export default function App() {
                         placeholder="+91 98XXXXXXXX"
                         className={inputCls}
                       />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold">
+                        Share Code <span className={`font-normal ${mutedText}`}>(Create any simple code &amp; share with your buddy)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={buddyId}
+                        onChange={(e) => setBuddyId(e.target.value)}
+                        className={`${inputCls} font-mono`}
+                      />
+                    </div>
+                    <div className="flex flex-col justify-end">
+                      <button
+                        type="button"
+                        onClick={() => captureOneTimeLocation()}
+                        disabled={locating}
+                        className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold backdrop-blur transition-colors ${
+                          gpsLocation
+                            ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : darkMode
+                              ? 'border-cyan-300/30 bg-slate-950/50 text-cyan-200 hover:border-cyan-400'
+                              : 'border-sky-200 bg-white/80 text-sky-800 hover:bg-white'
+                        }`}
+                      >
+                        <MapPin className="h-4 w-4" aria-hidden="true" />
+                        {locating
+                          ? 'Getting GPS Pin…'
+                          : gpsLocation
+                            ? `GPS Pin Attached (${gpsLocation.lat}, ${gpsLocation.lng})`
+                            : 'Attach One-Time GPS Pin (Optional)'}
+                      </button>
                     </div>
                   </div>
 
@@ -584,13 +664,62 @@ export default function App() {
                       {formatCountdown(remainingSec)}
                     </p>
                     <p className={`mt-3 text-xs ${mutedText}`}>
-                      Watched by <strong>{activeBeacon.buddyName}</strong> (Code:{' '}
+                      Watched by <strong>{activeBeacon.buddyName}</strong> (Share Code:{' '}
                       <span className="font-mono font-semibold">{activeBeacon.buddyId}</span>) ·{' '}
                       {activeBeacon.syncStatus === 'synced' ? 'Synced to AWS' : 'Saved locally (awaiting sync)'}
                     </p>
+                    {activeBeacon.destination && (
+                      <p className="mt-1 text-xs font-semibold">
+                        Destination: {activeBeacon.destination}
+                      </p>
+                    )}
+                    {activeBeacon.location && (
+                      <p className="mt-1 text-xs">
+                        <a
+                          href={`https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-cyan-300 underline"
+                        >
+                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                          View Attached GPS Pin on Google Maps
+                        </a>
+                      </p>
+                    )}
                     {activeBeacon.note && (
                       <p className="mt-2 text-xs italic opacity-85">&ldquo;{activeBeacon.note}&rdquo;</p>
                     )}
+
+                    {/* Share Tracking Link with Buddy */}
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const shareUrl = `${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`;
+                          void navigator.clipboard?.writeText(shareUrl);
+                          notify('Buddy tracking link copied! Send it to your buddy.');
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                          darkMode
+                            ? 'border-cyan-300/30 bg-slate-950/50 text-cyan-200 hover:bg-slate-900'
+                            : 'border-sky-200 bg-white/80 text-sky-800 hover:bg-white'
+                        }`}
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        Copy Buddy Link
+                      </button>
+                      <a
+                        href={`https://wa.me/${(activeBeacon.buddyPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                          `Hi ${activeBeacon.buddyName}, I started a ${activeBeacon.durationMinutes}m Beacon HomeSafe timer${activeBeacon.destination ? ` going to ${activeBeacon.destination}` : ''}. Track my status here: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}${activeBeacon.location ? ` (My start pin: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng})` : ''}`
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/90 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                      >
+                        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Share Link on WhatsApp
+                      </a>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -660,7 +789,7 @@ export default function App() {
                         )}
                         <a
                           href={`https://wa.me/${(activeBeacon.buddyPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                            `SOS from ${activeBeacon.travelerName} via Beacon HomeSafe (${TRIP_TYPE_META[activeBeacon.tripType].label}). ${activeBeacon.note ? `Note: ${activeBeacon.note}. ` : ''}Check Buddy View with code: ${activeBeacon.buddyId}`
+                            `SOS from ${activeBeacon.travelerName} via Beacon HomeSafe (${TRIP_TYPE_META[activeBeacon.tripType].label}).${activeBeacon.destination ? ` Destination: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` Location: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}.` : ''}${activeBeacon.note ? ` Note: ${activeBeacon.note}.` : ''} Live Buddy View: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
@@ -670,7 +799,7 @@ export default function App() {
                         </a>
                         <a
                           href={`sms:${activeBeacon.buddyPhone || ''}?body=${encodeURIComponent(
-                            `SOS from ${activeBeacon.travelerName} (Beacon HomeSafe). ${activeBeacon.note ? `Note: ${activeBeacon.note}. ` : ''}Buddy Code: ${activeBeacon.buddyId}`
+                            `SOS from ${activeBeacon.travelerName} (Beacon HomeSafe).${activeBeacon.destination ? ` Going to: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` Map: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ''} Track: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
                           )}`}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold ${
                             darkMode
@@ -734,9 +863,21 @@ export default function App() {
                               {b.travelerName} · {TRIP_TYPE_META[b.tripType]?.label || b.tripType}
                             </h3>
                             <p className={`text-xs ${mutedText}`}>
+                              {b.destination ? `To: ${b.destination} · ` : ''}
                               {b.note ? `Note: "${b.note}" · ` : ''}
                               {b.syncStatus === 'synced' ? 'Synced via AWS' : 'Local / awaiting sync'}
                             </p>
+                            {b.location && (
+                              <a
+                                href={`https://maps.google.com/?q=${b.location.lat},${b.location.lng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-sky-600 dark:text-cyan-300 underline"
+                              >
+                                <MapPin className="h-3 w-3" aria-hidden="true" />
+                                View Last GPS Pin on Google Maps
+                              </a>
+                            )}
                           </div>
                           <span
                             className={`rounded-full px-3 py-1 text-xs font-bold uppercase ${
