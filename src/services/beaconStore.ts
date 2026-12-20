@@ -16,6 +16,7 @@ export interface BeaconLocation {
 export interface BeaconTrip {
   beaconId: string;
   travelerName: string;
+  travelerPhone?: string;
   buddyId: string;
   buddyName: string;
   buddyPhone?: string;
@@ -142,6 +143,7 @@ export function saveOfflineQueue(items: OfflineQueueItem[]): void {
 
 export function createBeaconTrip(params: {
   travelerName: string;
+  travelerPhone?: string;
   buddyName: string;
   buddyId: string;
   buddyPhone?: string;
@@ -159,7 +161,8 @@ export function createBeaconTrip(params: {
   return {
     beaconId: `bcn_${now}_${Math.random().toString(36).slice(2, 7)}`,
     travelerName: params.travelerName.trim() || 'Traveler',
-    buddyName: params.buddyName.trim() || 'Kavita',
+    travelerPhone: (params.travelerPhone || '').trim(),
+    buddyName: params.buddyName.trim() || 'Buddy',
     buddyId: (params.buddyId.trim() || 'buddy_kavita').toLowerCase(),
     buddyPhone: (params.buddyPhone || '').trim(),
     destination: (params.destination || '').trim().slice(0, 120),

@@ -98,12 +98,12 @@ export default function App() {
 
   // Traveler form state (placeholders only, no prefilled names)
   const [travelerName, setTravelerName] = useState('');
+  const [travelerPhone, setTravelerPhone] = useState('');
   const [tripType, setTripType] = useState<TripType>('hostel_walk');
   const [durationMinutes, setDurationMinutes] = useState<number>(20);
   const [destination, setDestination] = useState('');
   const [buddyName, setBuddyName] = useState('');
   const [buddyId, setBuddyId] = useState('');
-  const [buddyPhone, setBuddyPhone] = useState('');
   const [note, setNote] = useState('');
 
   // Real GPS state
@@ -248,9 +248,9 @@ export default function App() {
 
     const trip = createBeaconTrip({
       travelerName,
+      travelerPhone,
       buddyName,
       buddyId,
-      buddyPhone,
       destination,
       location: initialLocation,
       tripType,
@@ -562,37 +562,37 @@ export default function App() {
                         type="text"
                         value={travelerName}
                         onChange={(e) => setTravelerName(e.target.value)}
-                        placeholder="e.g. Aarav"
+                        placeholder="Enter your name"
                         className={inputCls}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold">Going To (Destination)</label>
+                      <label className="block text-xs font-semibold">Your Current Location</label>
                       <input
                         type="text"
                         value={destination}
                         onChange={(e) => setDestination(e.target.value)}
-                        placeholder="e.g. Hostel Block B"
+                        placeholder="Enter your current location or area"
                         className={inputCls}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold">Buddy&apos;s Name</label>
+                      <label className="block text-xs font-semibold">Friend&apos;s Name</label>
                       <input
                         type="text"
                         value={buddyName}
                         onChange={(e) => setBuddyName(e.target.value)}
-                        placeholder="e.g. Kavita"
+                        placeholder="Enter any friend's name to share with"
                         className={inputCls}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold">Buddy&apos;s Phone (Optional)</label>
+                      <label className="block text-xs font-semibold">Your Phone (Optional)</label>
                       <input
                         type="tel"
-                        value={buddyPhone}
-                        onChange={(e) => setBuddyPhone(e.target.value)}
-                        placeholder="+91 98XXXXXXXX"
+                        value={travelerPhone}
+                        onChange={(e) => setTravelerPhone(e.target.value)}
+                        placeholder="Your phone (for buddy to call in SOS)"
                         className={inputCls}
                       />
                     </div>
@@ -603,14 +603,14 @@ export default function App() {
                       <label className="block text-xs font-semibold">
                         Share Code{' '}
                         <span className={`font-normal ${mutedText}`}>
-                          (Create any code to pair with your buddy)
+                          (Create any simple code to share with your friend)
                         </span>
                       </label>
                       <input
                         type="text"
                         value={buddyId}
                         onChange={(e) => setBuddyId(e.target.value)}
-                        placeholder="e.g. kavita_home"
+                        placeholder="Enter a share code (e.g. rahul_night)"
                         className={`${inputCls} font-mono`}
                       />
                     </div>
@@ -618,7 +618,9 @@ export default function App() {
                       <label
                         className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-semibold backdrop-blur ${
                           liveGpsConsent
-                            ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                            ? darkMode
+                              ? 'border-cyan-400/50 bg-cyan-950/60 text-cyan-100'
+                              : 'border-sky-300 bg-sky-50 text-sky-900'
                             : darkMode
                               ? 'border-cyan-300/20 bg-slate-950/50 text-sky-200'
                               : 'border-sky-200 bg-white/80 text-slate-700'
@@ -630,7 +632,7 @@ export default function App() {
                           onChange={(e) => setLiveGpsConsent(e.target.checked)}
                           className="h-4 w-4 accent-sky-600"
                         />
-                        <span>Share live GPS coordinates while beacon is active</span>
+                        <span>Attach device GPS coordinates (when allowed by browser)</span>
                       </label>
                     </div>
                   </div>
@@ -765,74 +767,103 @@ export default function App() {
                     </p>
                     {activeBeacon.destination && (
                       <p className="mt-1 text-xs font-semibold">
-                        Destination: {activeBeacon.destination}
+                        Current Location: {activeBeacon.destination}
                       </p>
                     )}
                     {activeBeacon.note && (
                       <p className="mt-1 text-xs italic opacity-85">&ldquo;{activeBeacon.note}&rdquo;</p>
                     )}
 
-                    {/* Live GPS Status & Consent Toggle */}
+                    {/* Live GPS Status */}
                     <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
                       {activeBeacon.location ? (
                         <a
                           href={`https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3 py-1 font-semibold text-emerald-800 dark:text-emerald-200 underline"
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold underline ${
+                            darkMode
+                              ? 'border-emerald-400/50 bg-emerald-950/60 text-emerald-200'
+                              : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                          }`}
                         >
                           <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                          Live GPS: {activeBeacon.location.lat}, {activeBeacon.location.lng}
+                          GPS: {activeBeacon.location.lat}, {activeBeacon.location.lng}
                           {activeBeacon.location.accuracy ? ` (±${activeBeacon.location.accuracy}m)` : ''}
                         </a>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-3 py-1 font-semibold text-amber-800 dark:text-amber-200">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${
+                            darkMode
+                              ? 'border-amber-400/40 bg-amber-950/60 text-amber-200'
+                              : 'border-amber-300 bg-amber-50 text-amber-900'
+                          }`}
+                        >
                           <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                          {gpsError || 'Location unavailable'}
+                          {gpsError ? 'Device GPS blocked on HTTP — using typed location' : 'Location unavailable'}
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setLiveGpsConsent((v) => !v)}
-                        className={`rounded-full border px-3 py-1 font-semibold ${
-                          darkMode
-                            ? 'border-cyan-300/30 bg-slate-950/50 text-cyan-200'
-                            : 'border-sky-200 bg-white/80 text-sky-800'
-                        }`}
-                      >
-                        {liveGpsConsent ? 'Auto-GPS: ON (15s)' : 'Auto-GPS: PAUSED'}
-                      </button>
                     </div>
 
-                    {/* Prominent Share Buttons (Copy Link & Share on WhatsApp) */}
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const shareUrl = `${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`;
-                          void navigator.clipboard?.writeText(shareUrl);
-                          notify('Buddy tracking link copied! Send it to your buddy.');
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-bold shadow-sm ${
-                          darkMode
-                            ? 'border-cyan-300/40 bg-slate-950/70 text-cyan-200 hover:bg-slate-900'
-                            : 'border-sky-300 bg-white text-sky-800 hover:bg-sky-50'
-                        }`}
-                      >
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        Copy Buddy Link
-                      </button>
-                      <a
-                        href={`https://wa.me/${(activeBeacon.buddyPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                          `Hi ${activeBeacon.buddyName}, I started a ${activeBeacon.durationMinutes}m Beacon HomeSafe timer${activeBeacon.destination ? ` going to ${activeBeacon.destination}` : ''}. Track my live status here: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}${activeBeacon.location ? ` | My GPS: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ''}`
-                        )}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/50 bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-500"
-                      >
-                        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Share Link on WhatsApp
-                      </a>
+                    {/* Prominent Share Link Box + Copy Link & WhatsApp */}
+                    <div
+                      className={`mx-auto mt-4 max-w-xl rounded-xl border p-3 ${
+                        darkMode
+                          ? 'border-cyan-300/25 bg-slate-950/50'
+                          : 'border-sky-200 bg-white/85'
+                      }`}
+                    >
+                      <p className={`text-[11px] font-semibold uppercase tracking-wider ${mutedText}`}>
+                        Share This Buddy Link
+                      </p>
+                      <p className="mt-1 select-all break-all font-mono text-xs font-semibold">
+                        {`${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const shareUrl = `${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`;
+                            if (navigator.clipboard?.writeText) {
+                              void navigator.clipboard.writeText(shareUrl).catch(() => {
+                                const ta = document.createElement('textarea');
+                                ta.value = shareUrl;
+                                document.body.appendChild(ta);
+                                ta.select();
+                                document.execCommand('copy');
+                                document.body.removeChild(ta);
+                              });
+                            } else {
+                              const ta = document.createElement('textarea');
+                              ta.value = shareUrl;
+                              document.body.appendChild(ta);
+                              ta.select();
+                              document.execCommand('copy');
+                              document.body.removeChild(ta);
+                            }
+                            notify(`Copied: ${shareUrl}`);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-bold shadow-sm ${
+                            darkMode
+                              ? 'border-cyan-300/40 bg-slate-900 text-cyan-200 hover:bg-slate-800'
+                              : 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100'
+                          }`}
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          Copy Buddy Link
+                        </button>
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(
+                            `Hi ${activeBeacon.buddyName}, I started a ${activeBeacon.durationMinutes}m Beacon HomeSafe timer${activeBeacon.destination ? ` from ${activeBeacon.destination}` : ''}. Track my live status here: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}${activeBeacon.location ? ` | GPS: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ''}`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/50 bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-500"
+                        >
+                          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Share Link on WhatsApp
+                        </a>
+                      </div>
                     </div>
                   </div>
 
@@ -893,18 +924,9 @@ export default function App() {
                           <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
                           Call 112 (Emergency)
                         </a>
-                        {activeBeacon.buddyPhone && (
-                          <a
-                            href={`tel:${activeBeacon.buddyPhone}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-sky-500"
-                          >
-                            <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
-                            Call {activeBeacon.buddyName}
-                          </a>
-                        )}
                         <a
-                          href={`https://wa.me/${(activeBeacon.buddyPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                            `SOS from ${activeBeacon.travelerName} via Beacon HomeSafe (${TRIP_TYPE_META[activeBeacon.tripType].label}).${activeBeacon.destination ? ` Destination: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` Location: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ' Location unavailable.'}${activeBeacon.note ? ` Note: ${activeBeacon.note}.` : ''} Live Buddy View: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
+                          href={`https://wa.me/?text=${encodeURIComponent(
+                            `SOS from ${activeBeacon.travelerName} via Beacon HomeSafe (${TRIP_TYPE_META[activeBeacon.tripType].label}).${activeBeacon.destination ? ` Location: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` GPS: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ''}${activeBeacon.note ? ` Note: ${activeBeacon.note}.` : ''} Live Buddy View: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
@@ -913,8 +935,8 @@ export default function App() {
                           WhatsApp SOS
                         </a>
                         <a
-                          href={`sms:${activeBeacon.buddyPhone || ''}?body=${encodeURIComponent(
-                            `SOS from ${activeBeacon.travelerName} (Beacon HomeSafe).${activeBeacon.destination ? ` Going to: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` Map: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ''} Track: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
+                          href={`sms:?body=${encodeURIComponent(
+                            `SOS from ${activeBeacon.travelerName} (Beacon HomeSafe).${activeBeacon.destination ? ` Location: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` Map: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ''} Track: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
                           )}`}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold ${
                             darkMode
@@ -988,7 +1010,8 @@ export default function App() {
                               {b.travelerName} · {TRIP_TYPE_META[b.tripType]?.label || b.tripType}
                             </h3>
                             <p className={`text-xs ${mutedText}`}>
-                              {b.destination ? `Destination: ${b.destination} · ` : ''}
+                              {b.destination ? `Current Location: ${b.destination} · ` : ''}
+                              {b.travelerPhone ? `Phone: ${b.travelerPhone} · ` : ''}
                               {b.note ? `Note: "${b.note}" · ` : ''}
                               {b.syncStatus === 'synced' ? 'Synced via AWS' : 'Local / awaiting sync'}
                             </p>
@@ -1085,20 +1108,34 @@ export default function App() {
                           )}
                         </div>
 
-                        {(b.status === 'sos' || bOverdue) && !b.acknowledgedAction && (
-                          <div className="mt-4 flex flex-wrap gap-2 border-t border-sky-200/40 pt-3">
-                            {['Called Traveler', 'Sent Message', 'Contacted Hostel', 'Called 112'].map(
-                              (act) => (
-                                <button
-                                  key={act}
-                                  type="button"
-                                  onClick={() => void handleAcknowledge(b, act)}
-                                  className="rounded-lg border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-cyan-200 hover:bg-sky-600 hover:text-white"
-                                >
-                                  {act}
-                                </button>
-                              )
+                        {(b.status === 'sos' || bOverdue) && (
+                          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-sky-200/40 pt-3">
+                            {b.travelerPhone && (
+                              <a
+                                href={`tel:${b.travelerPhone}`}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-red-500"
+                              >
+                                <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+                                Call {b.travelerName} ({b.travelerPhone})
+                              </a>
                             )}
+                            {!b.acknowledgedAction &&
+                              ['Called Traveler', 'Sent Message', 'Contacted Hostel', 'Called 112'].map(
+                                (act) => (
+                                  <button
+                                    key={act}
+                                    type="button"
+                                    onClick={() => void handleAcknowledge(b, act)}
+                                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                                      darkMode
+                                        ? 'border-cyan-400/40 bg-cyan-950/60 text-cyan-200 hover:bg-sky-600 hover:text-white'
+                                        : 'border-sky-400/50 bg-sky-50 text-sky-900 hover:bg-sky-600 hover:text-white'
+                                    }`}
+                                  >
+                                    {act}
+                                  </button>
+                                )
+                              )}
                           </div>
                         )}
 
