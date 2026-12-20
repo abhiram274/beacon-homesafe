@@ -6,6 +6,13 @@ export type TripType =
 
 export type BeaconStatus = 'active' | 'safe' | 'sos';
 
+export interface BeaconLocation {
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  capturedAt: string;
+}
+
 export interface BeaconTrip {
   beaconId: string;
   travelerName: string;
@@ -13,7 +20,7 @@ export interface BeaconTrip {
   buddyName: string;
   buddyPhone?: string;
   destination?: string;
-  location?: { lat: number; lng: number; capturedAt: string };
+  location?: BeaconLocation;
   tripType: TripType;
   durationMinutes: number;
   note: string;
@@ -139,7 +146,7 @@ export function createBeaconTrip(params: {
   buddyId: string;
   buddyPhone?: string;
   destination?: string;
-  location?: { lat: number; lng: number; capturedAt: string };
+  location?: BeaconLocation;
   tripType: TripType;
   durationMinutes: number;
   note?: string;
@@ -179,13 +186,15 @@ export function isBeaconOverdue(beacon: BeaconTrip, nowMs = Date.now()): boolean
 export function applyCheckinAction(
   beacon: BeaconTrip,
   action: 'safe' | 'extend' | 'sos',
-  options?: { extraMinutes?: number; note?: string; nowMs?: number }
+  options?: { extraMinutes?: number; note?: string; location?: BeaconLocation; nowMs?: number }
 ): BeaconTrip {
   const now = options?.nowMs ?? Date.now();
   const nowIso = new Date(now).toISOString();
+  const nextLocation = options?.location ?? beacon.location;
   if (action === 'safe') {
     return {
       ...beacon,
+      location: nextLocation,
       status: 'safe',
       completedAt: nowIso,
       updatedAt: nowIso,
@@ -197,6 +206,7 @@ export function applyCheckinAction(
     const baseMs = Math.max(now, new Date(beacon.dueAt).getTime());
     return {
       ...beacon,
+      location: nextLocation,
       status: 'active',
       dueAt: new Date(baseMs + extra * 60 * 1000).toISOString(),
       updatedAt: nowIso,
@@ -205,6 +215,7 @@ export function applyCheckinAction(
   }
   return {
     ...beacon,
+    location: nextLocation,
     status: 'sos',
     sosNote: (options?.note || 'Help requested during winter trip').slice(0, 240),
     updatedAt: nowIso,
@@ -295,6 +306,28 @@ export async function fetchBuddyBeaconsFromAws(
     return Array.isArray(data.beacons)
       ? data.beacons.map((b) => ({ ...b, syncStatus: 'synced' }))
       : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function postBeaconLocationToAws(
+  beaconId: string,
+  location: BeaconLocation,
+  fetchImpl: typeof fetch = fetch,
+  baseUrlOverride?: string
+): Promise<BeaconTrip | null> {
+  const baseUrl = (baseUrlOverride ?? getApiBaseUrl()).replace(/\/+$/, '');
+  if (!baseUrl) return null;
+  try {
+    const res = await fetchImpl(`${baseUrl}/beacons/${encodeURIComponent(beaconId)}/location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ location }),
+    });
+    if (!res.ok) return null;
+    const updated = (await res.json()) as BeaconTrip;
+    return { ...updated, syncStatus: 'synced' };
   } catch {
     return null;
   }

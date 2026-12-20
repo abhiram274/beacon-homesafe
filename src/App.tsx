@@ -28,8 +28,10 @@ import {
   isBeaconOverdue,
   loadLocalBeacons,
   loadOfflineQueue,
+  postBeaconLocationToAws,
   saveLocalBeacons,
   TRIP_TYPE_META,
+  type BeaconLocation,
   type BeaconTrip,
   type TripType,
 } from './services/beaconStore';
@@ -50,6 +52,35 @@ function getInitialBuddyFromUrl(): string | null {
   return param ? param.trim().toLowerCase() : null;
 }
 
+function requestDeviceGps(): Promise<{ location: BeaconLocation | null; error?: string }> {
+  return new Promise((resolve) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      resolve({ location: null, error: 'Location unavailable on this browser.' });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          location: {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            accuracy: Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null,
+            capturedAt: new Date().toISOString(),
+          },
+        });
+      },
+      (err) => {
+        const msg =
+          err.code === 1
+            ? 'Location permission denied.'
+            : 'Location unavailable (GPS signal/timeout).';
+        resolve({ location: null, error: msg });
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+    );
+  });
+}
+
 export default function App() {
   const urlBuddy = getInitialBuddyFromUrl();
   const [tab, setTab] = useState<'traveler' | 'buddy'>(urlBuddy ? 'buddy' : 'traveler');
@@ -65,20 +96,23 @@ export default function App() {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [toast, setToast] = useState('');
 
-  // Traveler form state
-  const [travelerName, setTravelerName] = useState('Aarav');
+  // Traveler form state (placeholders only, no prefilled names)
+  const [travelerName, setTravelerName] = useState('');
   const [tripType, setTripType] = useState<TripType>('hostel_walk');
   const [durationMinutes, setDurationMinutes] = useState<number>(20);
   const [destination, setDestination] = useState('');
-  const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number; capturedAt: string } | undefined>(undefined);
-  const [locating, setLocating] = useState(false);
-  const [buddyName, setBuddyName] = useState('Kavita');
-  const [buddyId, setBuddyId] = useState('buddy_kavita');
+  const [buddyName, setBuddyName] = useState('');
+  const [buddyId, setBuddyId] = useState('');
   const [buddyPhone, setBuddyPhone] = useState('');
   const [note, setNote] = useState('');
 
+  // Real GPS state
+  const [liveGpsConsent, setLiveGpsConsent] = useState(true);
+  const [gpsError, setGpsError] = useState('');
+  const [startingBeacon, setStartingBeacon] = useState(false);
+
   // Buddy view state
-  const [watchBuddyId, setWatchBuddyId] = useState(urlBuddy || 'buddy_kavita');
+  const [watchBuddyId, setWatchBuddyId] = useState(urlBuddy || '');
   const [awsBuddyBeacons, setAwsBuddyBeacons] = useState<BeaconTrip[] | null>(null);
   const [syncing, setSyncing] = useState(false);
 
@@ -126,9 +160,10 @@ export default function App() {
   }, [isOnline, queueCount, syncNow]);
 
   const refreshBuddyFromAws = useCallback(async () => {
-    if (!isOnline || !awsReady) return;
+    const target = watchBuddyId.trim().toLowerCase();
+    if (!isOnline || !awsReady || !target) return;
     setSyncing(true);
-    const remote = await fetchBuddyBeaconsFromAws(watchBuddyId);
+    const remote = await fetchBuddyBeaconsFromAws(target);
     if (remote) {
       setAwsBuddyBeacons(remote);
     }
@@ -136,53 +171,88 @@ export default function App() {
   }, [isOnline, awsReady, watchBuddyId]);
 
   useEffect(() => {
-    if (tab === 'buddy' && isOnline && awsReady) {
+    if (tab !== 'buddy' || !isOnline || !awsReady || !watchBuddyId.trim()) return;
+    void refreshBuddyFromAws();
+    const poll = window.setInterval(() => {
       void refreshBuddyFromAws();
-    }
-  }, [tab, isOnline, awsReady, refreshBuddyFromAws]);
+    }, 15_000);
+    return () => window.clearInterval(poll);
+  }, [tab, isOnline, awsReady, watchBuddyId, refreshBuddyFromAws]);
 
   const activeBeacon = useMemo(
     () => beacons.find((b) => b.status === 'active' || b.status === 'sos') || null,
     [beacons]
   );
 
-  const captureOneTimeLocation = useCallback(
-    (onCaptured?: (loc: { lat: number; lng: number; capturedAt: string }) => void) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        notify('Location is not supported by this browser.');
+  // Periodic live GPS update every 15s while beacon is active/SOS and traveler consents
+  useEffect(() => {
+    if (!activeBeacon || !liveGpsConsent) return;
+    let cancelled = false;
+
+    const pushGpsUpdate = async () => {
+      const { location, error } = await requestDeviceGps();
+      if (cancelled) return;
+      if (!location) {
+        if (error) setGpsError(error);
         return;
       }
-      setLocating(true);
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const loc = {
-            lat: Number(pos.coords.latitude.toFixed(6)),
-            lng: Number(pos.coords.longitude.toFixed(6)),
-            capturedAt: new Date().toISOString(),
-          };
-          setGpsLocation(loc);
-          setLocating(false);
-          notify('GPS pin attached (one-time snapshot, no background tracking).');
-          onCaptured?.(loc);
-        },
-        () => {
-          setLocating(false);
-          notify('Location permission denied or unavailable.');
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
+      setGpsError('');
+      const current = loadLocalBeacons();
+      const updatedList = current.map((b) =>
+        b.beaconId === activeBeacon.beaconId
+          ? { ...b, location, updatedAt: new Date().toISOString() }
+          : b
       );
-    },
-    [notify]
-  );
+      saveLocalBeacons(updatedList);
+      setBeacons(updatedList);
+
+      if (isOnline && awsReady) {
+        const remote = await postBeaconLocationToAws(activeBeacon.beaconId, location);
+        if (remote && !cancelled) {
+          const syncedList = loadLocalBeacons().map((b) =>
+            b.beaconId === remote.beaconId ? { ...b, ...remote, syncStatus: 'synced' as const } : b
+          );
+          saveLocalBeacons(syncedList);
+          setBeacons(syncedList);
+        }
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void pushGpsUpdate();
+    }, 15_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [activeBeacon?.beaconId, liveGpsConsent, isOnline, awsReady]);
 
   const handleStartBeacon = async () => {
+    if (!travelerName.trim() || !buddyName.trim() || !buddyId.trim()) {
+      notify('Please enter Your Name, Buddy Name, and a Share Code.');
+      return;
+    }
+
+    setStartingBeacon(true);
+    setGpsError('');
+    let initialLocation: BeaconLocation | undefined = undefined;
+    if (liveGpsConsent) {
+      const gps = await requestDeviceGps();
+      if (gps.location) {
+        initialLocation = gps.location;
+      } else if (gps.error) {
+        setGpsError(gps.error);
+      }
+    }
+
     const trip = createBeaconTrip({
       travelerName,
       buddyName,
       buddyId,
       buddyPhone,
       destination,
-      location: gpsLocation,
+      location: initialLocation,
       tripType,
       durationMinutes,
       note,
@@ -200,6 +270,7 @@ export default function App() {
     });
     setQueueCount(q.length);
     setNote('');
+    setStartingBeacon(false);
 
     if (isOnline && awsReady) {
       await syncNow();
@@ -210,7 +281,21 @@ export default function App() {
 
   const handleCheckin = async (action: 'safe' | 'extend' | 'sos') => {
     if (!activeBeacon) return;
-    const updated = applyCheckinAction(activeBeacon, action, { extraMinutes: 10 });
+    let freshLocation: BeaconLocation | undefined = undefined;
+    if (action === 'sos' || liveGpsConsent) {
+      const gps = await requestDeviceGps();
+      if (gps.location) {
+        freshLocation = gps.location;
+        setGpsError('');
+      } else if (gps.error) {
+        setGpsError(gps.error);
+      }
+    }
+
+    const updated = applyCheckinAction(activeBeacon, action, {
+      extraMinutes: 10,
+      location: freshLocation,
+    });
     const nextBeacons = beacons.map((b) => (b.beaconId === updated.beaconId ? updated : b));
     saveLocalBeacons(nextBeacons);
     setBeacons(nextBeacons);
@@ -218,14 +303,18 @@ export default function App() {
     const q = enqueueSync({
       beaconId: updated.beaconId,
       endpoint: `/beacons/${encodeURIComponent(updated.beaconId)}/checkin`,
-      payload: { action, extraMinutes: 10 },
+      payload: {
+        action,
+        extraMinutes: 10,
+        ...(freshLocation ? { location: freshLocation } : {}),
+      },
       idempotencyKey: `chk_${updated.beaconId}_${action}_${Date.now()}`,
     });
     setQueueCount(q.length);
 
     if (action === 'safe') notify('Marked safe! Glad you reached safely.');
     if (action === 'extend') notify('Timer extended by +10 minutes.');
-    if (action === 'sos') notify('SOS alert flagged — call 112 if in immediate danger.');
+    if (action === 'sos') notify('SOS alert flagged with latest GPS — call 112 if in danger.');
 
     if (isOnline && awsReady) {
       await syncNow();
@@ -236,7 +325,7 @@ export default function App() {
     const nowIso = new Date().toISOString();
     const updated: BeaconTrip = {
       ...beacon,
-      acknowledgedBy: buddyName || 'Buddy',
+      acknowledgedBy: buddyName.trim() || beacon.buddyName || 'Buddy',
       acknowledgedAction: actionTaken,
       acknowledgedAt: nowIso,
       updatedAt: nowIso,
@@ -253,7 +342,7 @@ export default function App() {
     const q = enqueueSync({
       beaconId: beacon.beaconId,
       endpoint: `/beacons/${encodeURIComponent(beacon.beaconId)}/acknowledge`,
-      payload: { buddyName: buddyName || 'Buddy', actionTaken },
+      payload: { buddyName: updated.acknowledgedBy, actionTaken },
       idempotencyKey: `ack_${beacon.beaconId}_${Date.now()}`,
     });
     setQueueCount(q.length);
@@ -265,6 +354,7 @@ export default function App() {
 
   const buddyList = useMemo(() => {
     const target = watchBuddyId.trim().toLowerCase();
+    if (!target) return [];
     const map = new Map<string, BeaconTrip>();
     for (const b of awsBuddyBeacons || []) {
       map.set(b.beaconId, b);
@@ -306,7 +396,6 @@ export default function App() {
 
   return (
     <div className={`relative min-h-screen w-full overflow-x-hidden transition-colors ${bgPage}`}>
-      {/* Soft Glacier Ambient Glow Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
         <div
           className={`absolute -top-24 -left-24 h-96 w-96 rounded-full blur-3xl ${
@@ -462,9 +551,8 @@ export default function App() {
                     Heading out on a foggy winter night? Start a HomeSafe Beacon.
                   </h2>
                   <p className={`mt-2 text-sm leading-relaxed ${mutedText}`}>
-                    Set how long your walk, cab, or study session should take. Tap{' '}
-                    <strong>&ldquo;I&apos;m Home Safe&rdquo;</strong> when you arrive—or your buddy is
-                    alerted if you&apos;re overdue. Works offline and syncs to AWS.
+                    Set how long your walk, cab, or study session should take. Your live GPS location
+                    is shared only while this beacon is active and only with your chosen buddy.
                   </p>
 
                   <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -474,16 +562,17 @@ export default function App() {
                         type="text"
                         value={travelerName}
                         onChange={(e) => setTravelerName(e.target.value)}
+                        placeholder="e.g. Aarav"
                         className={inputCls}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold">Going To (Place / Destination)</label>
+                      <label className="block text-xs font-semibold">Going To (Destination)</label>
                       <input
                         type="text"
                         value={destination}
                         onChange={(e) => setDestination(e.target.value)}
-                        placeholder="e.g. Hostel Block B / Metro Gate"
+                        placeholder="e.g. Hostel Block B"
                         className={inputCls}
                       />
                     </div>
@@ -493,11 +582,12 @@ export default function App() {
                         type="text"
                         value={buddyName}
                         onChange={(e) => setBuddyName(e.target.value)}
+                        placeholder="e.g. Kavita"
                         className={inputCls}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold">Buddy&apos;s Phone (for SOS Call/WhatsApp)</label>
+                      <label className="block text-xs font-semibold">Buddy&apos;s Phone (Optional)</label>
                       <input
                         type="tel"
                         value={buddyPhone}
@@ -511,35 +601,37 @@ export default function App() {
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-semibold">
-                        Share Code <span className={`font-normal ${mutedText}`}>(Create any simple code &amp; share with your buddy)</span>
+                        Share Code{' '}
+                        <span className={`font-normal ${mutedText}`}>
+                          (Create any code to pair with your buddy)
+                        </span>
                       </label>
                       <input
                         type="text"
                         value={buddyId}
                         onChange={(e) => setBuddyId(e.target.value)}
+                        placeholder="e.g. kavita_home"
                         className={`${inputCls} font-mono`}
                       />
                     </div>
                     <div className="flex flex-col justify-end">
-                      <button
-                        type="button"
-                        onClick={() => captureOneTimeLocation()}
-                        disabled={locating}
-                        className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold backdrop-blur transition-colors ${
-                          gpsLocation
-                            ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      <label
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-semibold backdrop-blur ${
+                          liveGpsConsent
+                            ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
                             : darkMode
-                              ? 'border-cyan-300/30 bg-slate-950/50 text-cyan-200 hover:border-cyan-400'
-                              : 'border-sky-200 bg-white/80 text-sky-800 hover:bg-white'
+                              ? 'border-cyan-300/20 bg-slate-950/50 text-sky-200'
+                              : 'border-sky-200 bg-white/80 text-slate-700'
                         }`}
                       >
-                        <MapPin className="h-4 w-4" aria-hidden="true" />
-                        {locating
-                          ? 'Getting GPS Pin…'
-                          : gpsLocation
-                            ? `GPS Pin Attached (${gpsLocation.lat}, ${gpsLocation.lng})`
-                            : 'Attach One-Time GPS Pin (Optional)'}
-                      </button>
+                        <input
+                          type="checkbox"
+                          checked={liveGpsConsent}
+                          onChange={(e) => setLiveGpsConsent(e.target.checked)}
+                          className="h-4 w-4 accent-sky-600"
+                        />
+                        <span>Share live GPS coordinates while beacon is active</span>
+                      </label>
                     </div>
                   </div>
 
@@ -603,10 +695,13 @@ export default function App() {
 
                   <button
                     type="button"
+                    disabled={startingBeacon}
                     onClick={() => void handleStartBeacon()}
-                    className="mt-6 w-full rounded-xl border border-sky-400/40 bg-gradient-to-r from-sky-600 to-cyan-600 px-6 py-4 text-sm font-bold text-white shadow-md hover:from-sky-500 hover:to-cyan-500 transition-all"
+                    className="mt-6 w-full rounded-xl border border-sky-400/40 bg-gradient-to-r from-sky-600 to-cyan-600 px-6 py-4 text-sm font-bold text-white shadow-md hover:from-sky-500 hover:to-cyan-500 disabled:opacity-60 transition-all"
                   >
-                    Start HomeSafe Beacon ({durationMinutes} min)
+                    {startingBeacon
+                      ? 'Requesting GPS & Starting Beacon…'
+                      : `Start HomeSafe Beacon (${durationMinutes} min)`}
                   </button>
                 </section>
               ) : (
@@ -646,7 +741,7 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div className="my-8 text-center">
+                  <div className="my-6 text-center">
                     <p className={`text-xs font-bold uppercase tracking-widest ${mutedText}`}>
                       {overdue ? 'Time Overdue' : 'Time Remaining'}
                     </p>
@@ -673,25 +768,44 @@ export default function App() {
                         Destination: {activeBeacon.destination}
                       </p>
                     )}
-                    {activeBeacon.location && (
-                      <p className="mt-1 text-xs">
+                    {activeBeacon.note && (
+                      <p className="mt-1 text-xs italic opacity-85">&ldquo;{activeBeacon.note}&rdquo;</p>
+                    )}
+
+                    {/* Live GPS Status & Consent Toggle */}
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+                      {activeBeacon.location ? (
                         <a
                           href={`https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-cyan-300 underline"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3 py-1 font-semibold text-emerald-800 dark:text-emerald-200 underline"
                         >
                           <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                          View Attached GPS Pin on Google Maps
+                          Live GPS: {activeBeacon.location.lat}, {activeBeacon.location.lng}
+                          {activeBeacon.location.accuracy ? ` (±${activeBeacon.location.accuracy}m)` : ''}
                         </a>
-                      </p>
-                    )}
-                    {activeBeacon.note && (
-                      <p className="mt-2 text-xs italic opacity-85">&ldquo;{activeBeacon.note}&rdquo;</p>
-                    )}
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-3 py-1 font-semibold text-amber-800 dark:text-amber-200">
+                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                          {gpsError || 'Location unavailable'}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setLiveGpsConsent((v) => !v)}
+                        className={`rounded-full border px-3 py-1 font-semibold ${
+                          darkMode
+                            ? 'border-cyan-300/30 bg-slate-950/50 text-cyan-200'
+                            : 'border-sky-200 bg-white/80 text-sky-800'
+                        }`}
+                      >
+                        {liveGpsConsent ? 'Auto-GPS: ON (15s)' : 'Auto-GPS: PAUSED'}
+                      </button>
+                    </div>
 
-                    {/* Share Tracking Link with Buddy */}
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    {/* Prominent Share Buttons (Copy Link & Share on WhatsApp) */}
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -699,10 +813,10 @@ export default function App() {
                           void navigator.clipboard?.writeText(shareUrl);
                           notify('Buddy tracking link copied! Send it to your buddy.');
                         }}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-bold shadow-sm ${
                           darkMode
-                            ? 'border-cyan-300/30 bg-slate-950/50 text-cyan-200 hover:bg-slate-900'
-                            : 'border-sky-200 bg-white/80 text-sky-800 hover:bg-white'
+                            ? 'border-cyan-300/40 bg-slate-950/70 text-cyan-200 hover:bg-slate-900'
+                            : 'border-sky-300 bg-white text-sky-800 hover:bg-sky-50'
                         }`}
                       >
                         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
@@ -710,11 +824,11 @@ export default function App() {
                       </button>
                       <a
                         href={`https://wa.me/${(activeBeacon.buddyPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                          `Hi ${activeBeacon.buddyName}, I started a ${activeBeacon.durationMinutes}m Beacon HomeSafe timer${activeBeacon.destination ? ` going to ${activeBeacon.destination}` : ''}. Track my status here: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}${activeBeacon.location ? ` (My start pin: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng})` : ''}`
+                          `Hi ${activeBeacon.buddyName}, I started a ${activeBeacon.durationMinutes}m Beacon HomeSafe timer${activeBeacon.destination ? ` going to ${activeBeacon.destination}` : ''}. Track my live status here: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}${activeBeacon.location ? ` | My GPS: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ''}`
                         )}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/90 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/50 bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-500"
                       >
                         <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Share Link on WhatsApp
@@ -766,9 +880,10 @@ export default function App() {
                       </p>
                       <p className="mt-1 text-xs leading-relaxed">
                         1. <strong>Your Buddy ({activeBeacon.buddyName}):</strong> Immediately flagged as{' '}
-                        <strong>SOS Alert</strong> in Buddy View (<span className="font-mono">{activeBeacon.buddyId}</span>) via AWS DynamoDB.
+                        <strong>SOS Alert</strong> with your latest GPS coordinates in Buddy View (
+                        <span className="font-mono">{activeBeacon.buddyId}</span>).
                         <br />
-                        2. <strong>Emergency Services / Direct Contact:</strong> Use the 1-tap buttons below to call <strong>112</strong>, call your buddy, or send an instant SOS message.
+                        2. <strong>Emergency Services / Direct Contact:</strong> Use the 1-tap buttons below to call <strong>112</strong>, call your buddy, or send an SOS message with your Google Maps link.
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         <a
@@ -789,7 +904,7 @@ export default function App() {
                         )}
                         <a
                           href={`https://wa.me/${(activeBeacon.buddyPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                            `SOS from ${activeBeacon.travelerName} via Beacon HomeSafe (${TRIP_TYPE_META[activeBeacon.tripType].label}).${activeBeacon.destination ? ` Destination: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` Location: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}.` : ''}${activeBeacon.note ? ` Note: ${activeBeacon.note}.` : ''} Live Buddy View: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
+                            `SOS from ${activeBeacon.travelerName} via Beacon HomeSafe (${TRIP_TYPE_META[activeBeacon.tripType].label}).${activeBeacon.destination ? ` Destination: ${activeBeacon.destination}.` : ''}${activeBeacon.location ? ` Location: https://maps.google.com/?q=${activeBeacon.location.lat},${activeBeacon.location.lng}` : ' Location unavailable.'}${activeBeacon.note ? ` Note: ${activeBeacon.note}.` : ''} Live Buddy View: ${window.location.origin}/?buddy=${encodeURIComponent(activeBeacon.buddyId)}`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
@@ -821,19 +936,20 @@ export default function App() {
               <div className={`${glassCard} flex flex-wrap items-end justify-between gap-4 p-5`}>
                 <div className="flex-1 min-w-[220px]">
                   <label className="block text-xs font-semibold">
-                    Buddy Code (matches Traveler&apos;s Buddy Code)
+                    Buddy Share Code (enter the code your traveler shared with you)
                   </label>
                   <input
                     type="text"
                     value={watchBuddyId}
                     onChange={(e) => setWatchBuddyId(e.target.value)}
+                    placeholder="e.g. kavita_home"
                     className={`${inputCls} max-w-xs font-mono`}
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => void refreshBuddyFromAws()}
-                  disabled={!isOnline || !awsReady || syncing}
+                  disabled={!isOnline || !awsReady || syncing || !watchBuddyId.trim()}
                   className="inline-flex items-center gap-2 rounded-xl border border-sky-400/40 bg-sky-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-sky-500 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
@@ -844,10 +960,12 @@ export default function App() {
               {buddyList.length === 0 ? (
                 <div className={`${glassCard} p-10 text-center`}>
                   <p className="text-sm font-semibold">
-                    No beacons found for <span className="font-mono text-sky-600 dark:text-cyan-300">{watchBuddyId}</span> yet.
+                    {watchBuddyId.trim()
+                      ? `No beacons found for "${watchBuddyId.trim()}" yet.`
+                      : 'Enter a Buddy Share Code above to view live beacons.'}
                   </p>
                   <p className={`mt-1 text-xs ${mutedText}`}>
-                    Start a beacon in the <strong>My Beacon</strong> tab to see it appear live here.
+                    Or open the tracking link shared from the <strong>My Beacon</strong> tab.
                   </p>
                 </div>
               ) : (
@@ -856,35 +974,31 @@ export default function App() {
                     const bOverdue = isBeaconOverdue(b, nowMs) || Boolean(b.isOverdue);
                     const bRem = computeRemainingSeconds(b, nowMs);
                     return (
-                      <div key={b.beaconId} className={`${glassCard} p-5`}>
+                      <div
+                        key={b.beaconId}
+                        className={`${glassCard} p-5 ${
+                          b.status === 'sos'
+                            ? 'ring-2 ring-red-500 border-red-400/70'
+                            : ''
+                        }`}
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <h3 className="font-display text-base font-bold">
                               {b.travelerName} · {TRIP_TYPE_META[b.tripType]?.label || b.tripType}
                             </h3>
                             <p className={`text-xs ${mutedText}`}>
-                              {b.destination ? `To: ${b.destination} · ` : ''}
+                              {b.destination ? `Destination: ${b.destination} · ` : ''}
                               {b.note ? `Note: "${b.note}" · ` : ''}
                               {b.syncStatus === 'synced' ? 'Synced via AWS' : 'Local / awaiting sync'}
                             </p>
-                            {b.location && (
-                              <a
-                                href={`https://maps.google.com/?q=${b.location.lat},${b.location.lng}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-sky-600 dark:text-cyan-300 underline"
-                              >
-                                <MapPin className="h-3 w-3" aria-hidden="true" />
-                                View Last GPS Pin on Google Maps
-                              </a>
-                            )}
                           </div>
                           <span
                             className={`rounded-full px-3 py-1 text-xs font-bold uppercase ${
                               b.status === 'safe'
                                 ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                                 : b.status === 'sos'
-                                  ? 'bg-red-600 text-white'
+                                  ? 'bg-red-600 text-white animate-pulse'
                                   : bOverdue
                                     ? 'bg-amber-400 text-slate-950'
                                     : 'bg-sky-600 text-white'
@@ -893,11 +1007,82 @@ export default function App() {
                             {b.status === 'safe'
                               ? 'Arrived Safe'
                               : b.status === 'sos'
-                                ? 'SOS Alert'
+                                ? 'SOS ALERT'
                                 : bOverdue
                                   ? `Overdue ${formatCountdown(bRem)}`
                                   : `Active (${formatCountdown(bRem)})`}
                           </span>
+                        </div>
+
+                        {/* Location Section inside the same Buddy View card */}
+                        <div
+                          className={`mt-4 rounded-xl border p-3.5 ${
+                            b.status === 'sos'
+                              ? darkMode
+                                ? 'border-red-400/40 bg-red-950/35'
+                                : 'border-red-200 bg-red-50/75'
+                              : darkMode
+                                ? 'border-cyan-300/20 bg-slate-950/45'
+                                : 'border-sky-200/80 bg-white/60'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider">
+                              <MapPin className="h-3.5 w-3.5 text-sky-600 dark:text-cyan-300" aria-hidden="true" />
+                              Location
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void refreshBuddyFromAws()}
+                              disabled={!isOnline || !awsReady || syncing}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                                darkMode
+                                  ? 'border-cyan-300/30 bg-slate-900/70 text-cyan-200 hover:bg-slate-800'
+                                  : 'border-sky-200 bg-white text-sky-800 hover:bg-sky-50'
+                              } disabled:opacity-50`}
+                            >
+                              <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                              Refresh
+                            </button>
+                          </div>
+
+                          {b.location ? (
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
+                              <div className="grid grid-cols-1 gap-x-5 gap-y-1 text-xs sm:grid-cols-3">
+                                <div>
+                                  <span className={mutedText}>Coordinates: </span>
+                                  <span className="font-mono font-semibold">
+                                    {b.location.lat}, {b.location.lng}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className={mutedText}>Accuracy: </span>
+                                  <span className="font-semibold">
+                                    {b.location.accuracy !== null ? `±${b.location.accuracy} m` : 'Standard'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className={mutedText}>Updated: </span>
+                                  <span className="font-semibold">
+                                    {new Date(b.location.capturedAt).toLocaleTimeString()}
+                                  </span>
+                                </div>
+                              </div>
+                              <a
+                                href={`https://maps.google.com/?q=${b.location.lat},${b.location.lng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-sky-500"
+                              >
+                                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                                View on Google Maps
+                              </a>
+                            </div>
+                          ) : (
+                            <p className={`mt-2 text-xs font-medium ${mutedText}`}>
+                              Location unavailable
+                            </p>
+                          )}
                         </div>
 
                         {(b.status === 'sos' || bOverdue) && !b.acknowledgedAction && (
@@ -943,13 +1128,13 @@ export default function App() {
             </h3>
             <ol className={`mt-3 space-y-2.5 text-xs leading-relaxed ${mutedText}`}>
               <li>
-                <strong>1. Set Timer:</strong> Pick your winter walk, cab, or late study session &amp; share your Buddy Code.
+                <strong>1. Set Timer &amp; Share Code:</strong> Pick your trip, enter a Share Code, and share the link with your buddy.
               </li>
               <li>
-                <strong>2. Tap &ldquo;I&apos;m Home Safe&rdquo;:</strong> Ends the timer cleanly, or tap <strong>+10m</strong> if fog delays you.
+                <strong>2. Live GPS &amp; Check-In:</strong> Real GPS updates while active; tap <strong>I&apos;m Home Safe</strong> or <strong>+10m</strong> if delayed.
               </li>
               <li>
-                <strong>3. Automatic Buddy Alert:</strong> If the timer expires, Buddy View flags <strong>Overdue</strong>—even if you went offline.
+                <strong>3. SOS &amp; Overdue Alerts:</strong> Buddy View shows latest GPS coordinates, Google Maps link, and 112 escalation.
               </li>
             </ol>
           </div>
@@ -1010,7 +1195,7 @@ export default function App() {
             className={`h-4 w-4 ${darkMode ? 'text-cyan-300' : 'text-sky-700'}`}
             aria-hidden="true"
           />
-          <span>Beacon HomeSafe · Winter Hacks (WeMakeDevs × AWS) · Privacy-first, zero GPS tracking</span>
+          <span>Beacon HomeSafe · Winter Hacks (WeMakeDevs × AWS) · Consent-based GPS sharing</span>
         </div>
       </footer>
     </div>

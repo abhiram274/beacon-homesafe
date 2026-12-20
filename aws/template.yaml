@@ -98,6 +98,12 @@ Resources:
             RestApiId: !Ref BeaconApi
             Path: /beacons/{beaconId}/checkin
             Method: post
+        UpdateBeaconLocation:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BeaconApi
+            Path: /beacons/{beaconId}/location
+            Method: post
         BuddyBeacons:
           Type: Api
           Properties:

@@ -37,6 +37,17 @@ function getHeader(event, name) {
 
 const VALID_ACTIONS = new Set(['safe', 'extend', 'sos']);
 
+function sanitizeLocation(loc) {
+  if (!loc || typeof loc !== 'object') return null;
+  const lat = Number(loc.lat);
+  const lng = Number(loc.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  const accuracy = Number.isFinite(Number(loc.accuracy)) ? Math.round(Number(loc.accuracy)) : null;
+  const capturedAt = typeof loc.capturedAt === 'string' ? loc.capturedAt : new Date().toISOString();
+  return { lat, lng, accuracy, capturedAt };
+}
+
 async function recordEvent(beaconId, type, details = {}, idempotencyKey = '') {
   const eventItem = {
     eventId: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -72,11 +83,14 @@ export async function handler(event) {
           error: 'beaconId, travelerName, buddyId, and dueAt are required.',
         });
       }
+      const cleanLoc = sanitizeLocation(body.location);
       const item = {
         ...body,
+        location: cleanLoc || undefined,
         status: body.status || 'active',
         updatedAt: new Date().toISOString(),
       };
+      if (!item.location) delete item.location;
       await ddb.send(new PutCommand({ TableName: env.BEACONS_TABLE, Item: item }));
       await recordEvent(item.beaconId, 'started', {
         tripType: item.tripType,
@@ -136,6 +150,10 @@ export async function handler(event) {
 
       const nowIso = new Date().toISOString();
       const updated = { ...out.Item, updatedAt: nowIso };
+      const cleanLoc = sanitizeLocation(body.location);
+      if (cleanLoc) {
+        updated.location = cleanLoc;
+      }
       if (action === 'safe') {
         updated.status = 'safe';
         updated.completedAt = nowIso;
@@ -153,9 +171,31 @@ export async function handler(event) {
       await recordEvent(
         params.beaconId,
         action,
-        { note: body.note || '', dueAt: updated.dueAt },
+        { note: body.note || '', dueAt: updated.dueAt, location: cleanLoc || null },
         idempotencyKey
       );
+      return respond(200, updated);
+    }
+
+    if (method === 'POST' && resource === '/beacons/{beaconId}/location') {
+      const out = await ddb.send(
+        new GetCommand({ TableName: env.BEACONS_TABLE, Key: { beaconId: params.beaconId } })
+      );
+      if (!out.Item) return respond(404, { error: 'Beacon not found.' });
+
+      const cleanLoc = sanitizeLocation(body.location || body);
+      if (!cleanLoc) {
+        return respond(400, { error: 'Valid lat and lng coordinates are required.' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...out.Item,
+        location: cleanLoc,
+        updatedAt: nowIso,
+      };
+      await ddb.send(new PutCommand({ TableName: env.BEACONS_TABLE, Item: updated }));
+      await recordEvent(params.beaconId, 'location_updated', { location: cleanLoc });
       return respond(200, updated);
     }
 
