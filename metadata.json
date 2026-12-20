@@ -1,6 +1,6 @@
 {
-  "name": "ShiftShield",
-  "description": "Your Winter Shift Safety Agent — an installable, offline-first PWA powered by deterministic safety playbooks and consented buddy coordination.",
+  "name": "Beacon HomeSafe",
+  "description": "Late-Night Winter Travel & Student Safety Timer — an offline-first PWA synced with AWS API Gateway, Lambda, and DynamoDB.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }
