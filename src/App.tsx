@@ -1078,36 +1078,45 @@ export default function App() {
                           </div>
 
                           {b.location ? (
-                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
-                              <div className="grid grid-cols-1 gap-x-5 gap-y-1 text-xs sm:grid-cols-3">
-                                <div>
-                                  <span className={mutedText}>Coordinates: </span>
-                                  <span className="font-mono font-semibold">
-                                    {b.location.lat}, {b.location.lng}
-                                  </span>
+                            <div className="mt-2.5 space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="grid grid-cols-1 gap-x-5 gap-y-1 text-xs sm:grid-cols-3">
+                                  <div>
+                                    <span className={mutedText}>Coordinates: </span>
+                                    <span className="font-mono font-semibold">
+                                      {b.location.lat}, {b.location.lng}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className={mutedText}>Accuracy: </span>
+                                    <span className="font-semibold">
+                                      {b.location.accuracy !== null ? `±${b.location.accuracy} m` : 'Standard'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className={mutedText}>Updated: </span>
+                                    <span className="font-semibold">
+                                      {new Date(b.location.capturedAt).toLocaleTimeString()}
+                                    </span>
+                                  </div>
                                 </div>
-                                <div>
-                                  <span className={mutedText}>Accuracy: </span>
-                                  <span className="font-semibold">
-                                    {b.location.accuracy !== null ? `±${b.location.accuracy} m` : 'Standard'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className={mutedText}>Updated: </span>
-                                  <span className="font-semibold">
-                                    {new Date(b.location.capturedAt).toLocaleTimeString()}
-                                  </span>
-                                </div>
+                                <a
+                                  href={`https://maps.google.com/?q=${b.location.lat},${b.location.lng}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-semibold text-sky-600 underline hover:text-sky-500"
+                                >
+                                  Open full map ↗
+                                </a>
                               </div>
-                              <a
-                                href={`https://maps.google.com/?q=${b.location.lat},${b.location.lng}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-sky-500"
-                              >
-                                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                                View on Google Maps
-                              </a>
+                              <div className="overflow-hidden rounded-xl border border-sky-200/80">
+                                <iframe
+                                  title={`Live location map for ${b.travelerName}`}
+                                  src={`https://www.openstreetmap.org/export/embed.html?bbox=${b.location.lng - 0.004}%2C${b.location.lat - 0.004}%2C${b.location.lng + 0.004}%2C${b.location.lat + 0.004}&layer=mapnik&marker=${b.location.lat}%2C${b.location.lng}`}
+                                  className="h-56 w-full border-0"
+                                  loading="lazy"
+                                />
+                              </div>
                             </div>
                           ) : (
                             <p className={`mt-2 text-xs font-medium ${mutedText}`}>
