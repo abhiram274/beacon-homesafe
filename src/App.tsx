@@ -101,7 +101,6 @@ export default function App() {
   const [travelerPhone, setTravelerPhone] = useState('');
   const [tripType, setTripType] = useState<TripType>('hostel_walk');
   const [durationMinutes, setDurationMinutes] = useState<number>(20);
-  const [destination, setDestination] = useState('');
   const [buddyName, setBuddyName] = useState('');
   const [buddyId, setBuddyId] = useState('');
   const [note, setNote] = useState('');
@@ -251,7 +250,6 @@ export default function App() {
       travelerPhone,
       buddyName,
       buddyId,
-      destination,
       location: initialLocation,
       tripType,
       durationMinutes,
@@ -555,7 +553,7 @@ export default function App() {
                     is shared only while this beacon is active and only with your chosen buddy.
                   </p>
 
-                  <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
                       <label className="block text-xs font-semibold">Your Name</label>
                       <input
@@ -563,16 +561,6 @@ export default function App() {
                         value={travelerName}
                         onChange={(e) => setTravelerName(e.target.value)}
                         placeholder="Enter your name"
-                        className={inputCls}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold">Your Current Location</label>
-                      <input
-                        type="text"
-                        value={destination}
-                        onChange={(e) => setDestination(e.target.value)}
-                        placeholder="Enter your current location or area"
                         className={inputCls}
                       />
                     </div>
@@ -765,11 +753,6 @@ export default function App() {
                       <span className="font-mono font-semibold">{activeBeacon.buddyId}</span>) ·{' '}
                       {activeBeacon.syncStatus === 'synced' ? 'Synced to AWS' : 'Saved locally (awaiting sync)'}
                     </p>
-                    {activeBeacon.destination && (
-                      <p className="mt-1 text-xs font-semibold">
-                        Current Location: {activeBeacon.destination}
-                      </p>
-                    )}
                     {activeBeacon.note && (
                       <p className="mt-1 text-xs italic opacity-85">&ldquo;{activeBeacon.note}&rdquo;</p>
                     )}
@@ -1010,7 +993,6 @@ export default function App() {
                               {b.travelerName} · {TRIP_TYPE_META[b.tripType]?.label || b.tripType}
                             </h3>
                             <p className={`text-xs ${mutedText}`}>
-                              {b.destination ? `Current Location: ${b.destination} · ` : ''}
                               {b.travelerPhone ? `Phone: ${b.travelerPhone} · ` : ''}
                               {b.note ? `Note: "${b.note}" · ` : ''}
                               {b.syncStatus === 'synced' ? 'Synced via AWS' : 'Local / awaiting sync'}
