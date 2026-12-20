@@ -2,7 +2,8 @@ export type TripType =
   | 'hostel_walk'
   | 'fog_commute'
   | 'library_night'
-  | 'solo_cab';
+  | 'solo_cab'
+  | 'other';
 
 export type BeaconStatus = 'active' | 'safe' | 'sos';
 
@@ -23,6 +24,7 @@ export interface BeaconTrip {
   destination?: string;
   location?: BeaconLocation;
   tripType: TripType;
+  customScenario?: string;
   durationMinutes: number;
   note: string;
   status: BeaconStatus;
@@ -70,6 +72,11 @@ export const TRIP_TYPE_META: Record<
     label: 'Solo Cab / Auto Ride',
     defaultMinutes: 30,
     tip: 'Note the vehicle number in your trip note before you start.',
+  },
+  other: {
+    label: 'Other (Custom)',
+    defaultMinutes: 25,
+    tip: 'Stay on well-lit routes and keep your phone charged in cold weather.',
   },
 };
 
@@ -144,12 +151,13 @@ export function saveOfflineQueue(items: OfflineQueueItem[]): void {
 export function createBeaconTrip(params: {
   travelerName: string;
   travelerPhone?: string;
-  buddyName: string;
+  buddyName?: string;
   buddyId: string;
   buddyPhone?: string;
   destination?: string;
   location?: BeaconLocation;
   tripType: TripType;
+  customScenario?: string;
   durationMinutes: number;
   note?: string;
   nowMs?: number;
@@ -162,12 +170,13 @@ export function createBeaconTrip(params: {
     beaconId: `bcn_${now}_${Math.random().toString(36).slice(2, 7)}`,
     travelerName: params.travelerName.trim() || 'Traveler',
     travelerPhone: (params.travelerPhone || '').trim(),
-    buddyName: params.buddyName.trim() || 'Buddy',
-    buddyId: (params.buddyId.trim() || 'buddy_kavita').toLowerCase(),
+    buddyName: (params.buddyName || '').trim() || 'Buddy',
+    buddyId: (params.buddyId.trim() || 'buddy_home').toLowerCase(),
     buddyPhone: (params.buddyPhone || '').trim(),
     destination: (params.destination || '').trim().slice(0, 120),
     location: params.location,
     tripType: params.tripType,
+    customScenario: (params.customScenario || '').trim().slice(0, 80),
     durationMinutes: mins,
     note: (params.note || '').trim().slice(0, 240),
     status: 'active',

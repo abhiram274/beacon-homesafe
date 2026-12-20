@@ -100,8 +100,8 @@ export default function App() {
   const [travelerName, setTravelerName] = useState('');
   const [travelerPhone, setTravelerPhone] = useState('');
   const [tripType, setTripType] = useState<TripType>('hostel_walk');
+  const [customScenario, setCustomScenario] = useState('');
   const [durationMinutes, setDurationMinutes] = useState<number>(20);
-  const [buddyName, setBuddyName] = useState('');
   const [buddyId, setBuddyId] = useState('');
   const [note, setNote] = useState('');
 
@@ -228,8 +228,12 @@ export default function App() {
   }, [activeBeacon?.beaconId, liveGpsConsent, isOnline, awsReady]);
 
   const handleStartBeacon = async () => {
-    if (!travelerName.trim() || !buddyName.trim() || !buddyId.trim()) {
-      notify('Please enter Your Name, Buddy Name, and a Share Code.');
+    if (!travelerName.trim() || !buddyId.trim()) {
+      notify('Please enter Your Name and a Share Code.');
+      return;
+    }
+    if (tripType === 'other' && !customScenario.trim()) {
+      notify('Please enter your custom scenario.');
       return;
     }
 
@@ -248,10 +252,10 @@ export default function App() {
     const trip = createBeaconTrip({
       travelerName,
       travelerPhone,
-      buddyName,
       buddyId,
       location: initialLocation,
       tripType,
+      customScenario: tripType === 'other' ? customScenario : undefined,
       durationMinutes,
       note,
     });
@@ -323,7 +327,7 @@ export default function App() {
     const nowIso = new Date().toISOString();
     const updated: BeaconTrip = {
       ...beacon,
-      acknowledgedBy: buddyName.trim() || beacon.buddyName || 'Buddy',
+      acknowledgedBy: beacon.buddyName || 'Buddy',
       acknowledgedAction: actionTaken,
       acknowledgedAt: nowIso,
       updatedAt: nowIso,
@@ -553,7 +557,7 @@ export default function App() {
                     is shared only while this beacon is active and only with your chosen buddy.
                   </p>
 
-                  <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-semibold">Your Name</label>
                       <input
@@ -561,16 +565,6 @@ export default function App() {
                         value={travelerName}
                         onChange={(e) => setTravelerName(e.target.value)}
                         placeholder="Enter your name"
-                        className={inputCls}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold">Friend&apos;s Name</label>
-                      <input
-                        type="text"
-                        value={buddyName}
-                        onChange={(e) => setBuddyName(e.target.value)}
-                        placeholder="Enter any friend's name to share with"
                         className={inputCls}
                       />
                     </div>
@@ -591,7 +585,7 @@ export default function App() {
                       <label className="block text-xs font-semibold">
                         Share Code{' '}
                         <span className={`font-normal ${mutedText}`}>
-                          (Create any simple code to share with your friend)
+                          (Create any simple code to share with your buddy)
                         </span>
                       </label>
                       <input
@@ -627,7 +621,7 @@ export default function App() {
 
                   <div className="mt-5">
                     <label className="block text-xs font-semibold">Select Scenario</label>
-                    <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-5">
                       {(Object.keys(TRIP_TYPE_META) as TripType[]).map((key) => (
                         <button
                           key={key}
@@ -648,11 +642,20 @@ export default function App() {
                         </button>
                       ))}
                     </div>
+                    {tripType === 'other' && (
+                      <input
+                        type="text"
+                        value={customScenario}
+                        onChange={(e) => setCustomScenario(e.target.value)}
+                        placeholder="Enter your scenario (e.g. Late Grocery Walk)"
+                        className={`${inputCls} mt-3`}
+                      />
+                    )}
                   </div>
 
                   <div className="mt-5">
-                    <label className="block text-xs font-semibold">Return Timer</label>
-                    <div className="mt-2 flex flex-wrap gap-2">
+                    <label className="block text-xs font-semibold">Time Taken (Expected Duration)</label>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       {[1, 15, 20, 30, 45, 60].map((m) => (
                         <button
                           key={m}
@@ -669,6 +672,27 @@ export default function App() {
                           {m === 1 ? '1 min (Demo)' : `${m} min`}
                         </button>
                       ))}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={240}
+                          value={durationMinutes}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val) && val >= 1 && val <= 240) {
+                              setDurationMinutes(Math.round(val));
+                            }
+                          }}
+                          placeholder="Custom"
+                          className={`w-20 rounded-xl border px-3 py-2 text-xs font-bold backdrop-blur focus:outline-none ${
+                            darkMode
+                              ? 'border-cyan-300/25 bg-slate-950/60 text-white focus:border-cyan-400'
+                              : 'border-sky-200/90 bg-white/80 text-slate-900 focus:border-sky-500'
+                          }`}
+                        />
+                        <span className={`text-xs font-semibold ${mutedText}`}>min</span>
+                      </div>
                     </div>
                   </div>
 
@@ -712,7 +736,8 @@ export default function App() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={`text-xs font-semibold ${mutedText}`}>
-                      {activeBeacon.travelerName} · {TRIP_TYPE_META[activeBeacon.tripType].label}
+                      {activeBeacon.travelerName} ·{' '}
+                      {activeBeacon.customScenario || TRIP_TYPE_META[activeBeacon.tripType]?.label}
                     </span>
                     <span
                       className={`rounded-full px-3.5 py-1 text-xs font-bold uppercase ${
@@ -990,7 +1015,8 @@ export default function App() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <h3 className="font-display text-base font-bold">
-                              {b.travelerName} · {TRIP_TYPE_META[b.tripType]?.label || b.tripType}
+                              {b.travelerName} ·{' '}
+                              {b.customScenario || TRIP_TYPE_META[b.tripType]?.label || b.tripType}
                             </h3>
                             <p className={`text-xs ${mutedText}`}>
                               {b.travelerPhone ? `Phone: ${b.travelerPhone} · ` : ''}
