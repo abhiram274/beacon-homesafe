@@ -61,6 +61,7 @@ export default function App() {
   const [durationMinutes, setDurationMinutes] = useState<number>(20);
   const [buddyName, setBuddyName] = useState('Kavita');
   const [buddyId, setBuddyId] = useState('buddy_kavita');
+  const [buddyPhone, setBuddyPhone] = useState('');
   const [note, setNote] = useState('');
 
   // Buddy view state
@@ -137,6 +138,7 @@ export default function App() {
       travelerName,
       buddyName,
       buddyId,
+      buddyPhone,
       tripType,
       durationMinutes,
       note,
@@ -421,7 +423,7 @@ export default function App() {
                     alerted if you&apos;re overdue. Works offline and syncs to AWS.
                   </p>
 
-                  <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                       <label className="block text-xs font-semibold">Your Name</label>
                       <input
@@ -447,6 +449,16 @@ export default function App() {
                         value={buddyId}
                         onChange={(e) => setBuddyId(e.target.value)}
                         className={`${inputCls} font-mono`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold">Buddy Phone (Optional)</label>
+                      <input
+                        type="tel"
+                        value={buddyPhone}
+                        onChange={(e) => setBuddyPhone(e.target.value)}
+                        placeholder="+91 98XXXXXXXX"
+                        className={inputCls}
                       />
                     </div>
                   </div>
@@ -588,7 +600,7 @@ export default function App() {
                       className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500 px-4 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-600"
                     >
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                      I&apos;m Home Safe
+                      {activeBeacon.status === 'sos' ? "I'm Safe Now (Cancel SOS)" : "I'm Home Safe"}
                     </button>
                     <button
                       type="button"
@@ -611,6 +623,66 @@ export default function App() {
                       Need Help (SOS)
                     </button>
                   </div>
+
+                  {activeBeacon.status === 'sos' && (
+                    <div
+                      className={`mt-5 rounded-xl border p-4 ${
+                        darkMode
+                          ? 'border-red-400/40 bg-red-950/60 text-red-100'
+                          : 'border-red-300 bg-red-50 text-red-950'
+                      }`}
+                    >
+                      <p className="text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-300">
+                        SOS Active — Who Receives This Alert
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed">
+                        1. <strong>Your Buddy ({activeBeacon.buddyName}):</strong> Immediately flagged as{' '}
+                        <strong>SOS Alert</strong> in Buddy View (<span className="font-mono">{activeBeacon.buddyId}</span>) via AWS DynamoDB.
+                        <br />
+                        2. <strong>Emergency Services / Direct Contact:</strong> Use the 1-tap buttons below to call <strong>112</strong>, call your buddy, or send an instant SOS message.
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <a
+                          href="tel:112"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-500"
+                        >
+                          <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+                          Call 112 (Emergency)
+                        </a>
+                        {activeBeacon.buddyPhone && (
+                          <a
+                            href={`tel:${activeBeacon.buddyPhone}`}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-sky-500"
+                          >
+                            <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+                            Call {activeBeacon.buddyName}
+                          </a>
+                        )}
+                        <a
+                          href={`https://wa.me/${(activeBeacon.buddyPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                            `SOS from ${activeBeacon.travelerName} via Beacon HomeSafe (${TRIP_TYPE_META[activeBeacon.tripType].label}). ${activeBeacon.note ? `Note: ${activeBeacon.note}. ` : ''}Check Buddy View with code: ${activeBeacon.buddyId}`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+                        >
+                          WhatsApp SOS
+                        </a>
+                        <a
+                          href={`sms:${activeBeacon.buddyPhone || ''}?body=${encodeURIComponent(
+                            `SOS from ${activeBeacon.travelerName} (Beacon HomeSafe). ${activeBeacon.note ? `Note: ${activeBeacon.note}. ` : ''}Buddy Code: ${activeBeacon.buddyId}`
+                          )}`}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold ${
+                            darkMode
+                              ? 'border-white/25 bg-white/10 text-white hover:bg-white/20'
+                              : 'border-red-300 bg-white text-red-800 hover:bg-red-100'
+                          }`}
+                        >
+                          SMS SOS
+                        </a>
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
             </>

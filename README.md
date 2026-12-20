@@ -30,14 +30,38 @@ Instead of draining battery with constant GPS tracking, Beacon HomeSafe uses a *
 
 ---
 
-## Workflow Steps
+## Workflow Diagram
+
+```mermaid
+flowchart TD
+    A["Traveler opens Beacon HomeSafe"] --> B["Pick scenario, timer, Buddy Code & optional Buddy Phone"]
+    B --> C["Start HomeSafe Beacon (Saved locally + synced to AWS)"]
+    C --> D{"During Trip / Countdown"}
+
+    D -->|"Tap: I'm Home Safe"| E["Status = safe in AWS DynamoDB"]
+    D -->|"Tap: +10 Min (Fog Delay)"| F["Extends dueAt by 10 min (no false alarm)"]
+    D -->|"Timer hits 00:00"| G["Buddy View flags OVERDUE"]
+    D -->|"Tap: Need Help (SOS)"| H["Status = sos in AWS DynamoDB"]
+
+    H --> I["1. Buddy Live View shows SOS Alert"]
+    H --> J["2. Traveler gets 1-tap Call 112, Call Buddy, WhatsApp & SMS SOS"]
+
+    G --> K["Buddy logs action: Called Traveler / Contacted Hostel / Called 112"]
+    I --> K
+```
+
+---
+
+## Workflow Steps (Including What Happens on SOS)
 
 1. **Start a Beacon (`My Beacon` tab):**
-   - Enter your name, pick a scenario (*Walk to Hostel*, *Foggy Bus/Train*, *Late Library*, *Solo Cab*), choose a timer (`15–60 min` or `1 min Demo`), and set your **Buddy Code** (e.g. `buddy_kavita`).
+   - Enter your name, pick a scenario (*Walk to Hostel*, *Foggy Bus/Train*, *Late Library*, *Solo Cab*), choose a timer (`15–60 min` or `1 min Demo`), and set your **Buddy Code** (plus optional **Buddy Phone**).
 2. **Live Countdown & 1-Tap Actions:**
    - **I'm Home Safe:** Marks you safe and logs arrival to AWS DynamoDB.
    - **+10 Min (Fog Delay):** Extends your timer without triggering false alarms.
-   - **Need Help (SOS):** Flags an immediate SOS alert and surfaces India's **112** emergency call button.
+   - **Need Help (SOS):**
+     - **To Your Buddy:** Immediately sets `status = "sos"` in **AWS DynamoDB**, which highlights an **SOS Alert** in your buddy's **Buddy View** (`GET /buddies/{buddyId}/beacons`).
+     - **Direct Emergency Actions on Your Screen:** Surfaces 1-tap buttons to **Call 112** (India Emergency Helpline), **Call Buddy** (if phone provided), **WhatsApp SOS**, and **SMS SOS** pre-filled with your trip note and Buddy Code (or **I'm Safe Now** to cancel).
 3. **Offline-First AWS Sync:**
    - If you lose signal (or toggle **Offline Mode**), actions queue locally and automatically sync to AWS API Gateway + Lambda + DynamoDB with `Idempotency-Key` deduplication (`409 IDEMPOTENT_REPLAY`) when online.
 4. **Buddy Live View (`Buddy View` tab):**
